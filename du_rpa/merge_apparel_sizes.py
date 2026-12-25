@@ -43,35 +43,93 @@ def _item_key(rec: dict[str, Any]) -> tuple[int, str, str]:
     return (int(rec.get("parent_rank") or 0), _color_key(rec), _size_key(rec))
 
 
+VERIFIED_FIELDS = (
+    "filter_applied", "sell_100_time", "timeline_tail", "timeline_samples",
+    "price_history", "price_history_source", "chart_calibration",
+    "timeline_explicit_100_note", "timeline_scope_note", "price_history_note",
+    "purchase_records_label_raw", "size_selection_note",
+    "timeline_explicit_100_evidence_shot", "price_stats_evidence_shot",
+)
+EVIDENCE_FIELDS = ("chart_shot", "timeline_tail_shot", "sheet_filtered_shot",
+                   "price_stats_evidence_shot", "buy_panel_shot")
+
+
+def _has_verified(rec: dict[str, Any]) -> bool:
+    return bool(rec.get("filter_applied")) and bool(
+        (rec.get("sell_100_time") or {}).get("value") is not None
+        or rec.get("price_history")
+    )
+
+
+def _per_size_price(rec: dict[str, Any]) -> bool:
+    src = (rec.get("current_price") or {}).get("source") or ""
+    return "独立展示价" in src or "独立价" in src
+
+
+def _complement(target: dict[str, Any], donor: dict[str, Any]) -> None:
+    """Only fill genuinely missing verified fields; never overwrite a real value."""
+    if (target.get("current_price") or {}).get("value") is None and _per_size_price(donor):
+        target["current_price"] = donor["current_price"]
+        target.pop("current_price_note", None)
+        target["price_scope_warning"] = False
+    if _has_verified(donor) and not _has_verified(target):
+        for k in VERIFIED_FIELDS:
+            if donor.get(k) not in (None, [], False, ""):
+                target[k] = donor[k]
+        ev = target.setdefault("evidence", {})
+        for k in EVIDENCE_FIELDS:
+            if (donor.get("evidence") or {}).get(k) and not ev.get(k):
+                ev[k] = donor["evidence"][k]
+        target["merged_from_earlier_batch"] = True
+        if donor.get("error"):
+            target["earlier_batch_error"] = donor["error"]
+
+
 def merge(full_path: Path, collected_paths: list[Path], brand: str = "巴塔哥尼亚") -> dict[str, Any]:
     full = json.loads(full_path.read_text(encoding="utf-8"))
-    new_records: list[dict[str, Any]] = []
+    raw_new: list[dict[str, Any]] = []
     for p in collected_paths:
         res = json.loads(p.read_text(encoding="utf-8"))
-        new_records.extend(res.get("skus", []))
-    if not new_records:
+        raw_new.extend(res.get("skus", []))
+    if not raw_new:
         raise ValueError("没有可合并的新采集记录")
 
-    new_keys = {_item_key(r) for r in new_records}
+    # 先按 (父商品, 色号, 尺码) 合并多批次新采集，真筛选字段互补不覆写
+    by_key: dict[tuple[int, str, str], dict[str, Any]] = {}
+    for r in raw_new:
+        k = _item_key(r)
+        if k in by_key:
+            _complement(by_key[k], r)
+            _complement(r, by_key[k])
+            if not _has_verified(by_key[k]) and _has_verified(r):
+                by_key[k] = r
+        else:
+            by_key[k] = r
+    new_records = list(by_key.values())
     recolored = {(r.get("parent_rank"), _color_key(r)) for r in new_records}
 
     merged: list[dict[str, Any]] = []
     seen: set[tuple[int, str, str]] = set()
     for r in new_records:
         k = _item_key(r)
-        if k in seen:
-            continue
         seen.add(k)
         merged.append(r)
 
+    old_by_key = {_item_key(r): r for r in full.get("skus", [])}
     dropped = 0
     flagged = 0
-    for r in full.get("skus", []):
-        k = _item_key(r)
+    reused = 0
+    combined_old_keys = set(old_by_key) & seen
+    for k, r in old_by_key.items():
         p_rank = int(r.get("parent_rank") or 0)
         if (p_rank, _color_key(r)) in recolored:
-            # Whole color was recollected at full-size granularity; drop stale
-            # single-size / OCR-duplicate entries for that color.
+            if k in combined_old_keys:
+                # 同尺码旧批次可能有已通过校验的 100 件耗时与走势，互补保留
+                target = by_key[k]
+                before = _has_verified(target)
+                _complement(target, r)
+                if not before and _has_verified(target):
+                    reused += 1
             dropped += 1
             continue
         if k in seen:
@@ -96,8 +154,9 @@ def merge(full_path: Path, collected_paths: list[Path], brand: str = "巴塔哥�
     meta = full.setdefault("meta", {})
     meta["per_size_price_merge_at"] = __import__("datetime").datetime.now().astimezone().isoformat(timespec="seconds")
     meta["per_size_price_merge_note"] = (
-        f"合并 {len(new_records)} 条按颜色×尺码独立采集记录，"
-        f"移除同色旧口径 {dropped} 条，清空旧颜色卡片价 {flagged} 条；"
+        f"合并 {len(raw_new)} 条多批次按颜色×尺码独立采集记录（去重后 {len(new_records)} 条），"
+        f"移除同色旧口径 {dropped} 条（互补复用旧批次真实筛选字段 {reused} 条），"
+        f"清空未重采旧颜色卡片价 {flagged} 条；"
         "价格来源为「立即购买」规格面板逐尺码独立价。"
     )
     full_path.write_text(json.dumps(full, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -107,6 +166,7 @@ def merge(full_path: Path, collected_paths: list[Path], brand: str = "巴塔哥�
         "total": len(merged),
         "new": len(new_records),
         "dropped": dropped,
+        "reused_old_verified": reused,
         "flagged_old_price": flagged,
         "built": {k: str(v) for k, v in built.items()},
         "dashboard": str(dashboard),

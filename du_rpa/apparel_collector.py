@@ -1102,13 +1102,13 @@ def collect_all_sizes_by_chip_scan(d: AppDriver, tag: str,
             break
         time.sleep(0.5)
         d.see(f"{tag}_sheet_wait{wk}", retries=1)
-    _jump_chip_row_to_color(d, tag, color_name)
-    _reset_chip_row_home(d, f"{tag}_home")
     target_sizes = [s.upper() for s in size_prices.keys()]
     pending = set(target_sizes)
     if not target_sizes:
-        target_sizes = [c["size"].upper() for c in _enumerate_color_group_chips(d, tag, color_name)[0]
+        cur_chips = _sheet_chips(d.last_items) + _sheet_chips_zoom(d, f"{tag}_initzoom")
+        target_sizes = [c["size"].upper() for c in cur_chips
                         if _chip_belongs_to_color(c["color"], color_name)]
+        target_sizes = list(dict.fromkeys(target_sizes))
         pending = set(target_sizes)
     def _title_for(sz: str) -> str:
         return f"{color_label}/{color_code}-{sz}" if color_code else f"{color_name}-{sz}"
@@ -1117,63 +1117,90 @@ def collect_all_sizes_by_chip_scan(d: AppDriver, tag: str,
             return {"value": size_prices[sz], "currency": "CNY",
                     "source": _price_note(sz), "captured_at": now_iso()}
         return None
-    out: list[dict[str, Any]] = []
-    empty_pages = 0
-    for step in range(8 + 2 * len(target_sizes)):
-        if not pending or empty_pages >= 3:
-            break
-        if not _ensure_sheet_open(d, f"{tag}_so{step}"):
-            break
-        _scroll_sheet_top(d, f"{tag}_st{step}")
+    def _page_chips(pg_tag: str) -> list[dict[str, str]]:
         cur = _sheet_chips(d.last_items)
-        zoom = _sheet_chips_zoom(d, f"{tag}_z{step}")
+        zoom = _sheet_chips_zoom(d, pg_tag)
         merged = {c["text"]: c for c in cur}
         for c in zoom:
             merged.setdefault(c["text"], c)
-        chips = sorted(merged.values(), key=lambda c: c["x"])
-        target_chip = next((c for c in chips
-                            if c["size"].upper() in pending
-                            and _chip_belongs_to_color(c["color"], color_name)
-                            and 80 <= c["cx"] <= 1950 and 455 <= c["cy"] <= 525), None)
-        if target_chip is None:
-            empty_pages += 1
-            d.drag(1800, 482, 450, 482, steps=18)
-            time.sleep(0.15)
-            d.see(f"{tag}_nextpg{step}", retries=1)
-            continue
-        empty_pages = 0
-        sz = target_chip["size"].upper()
-        pending.discard(sz)
-        variant_title = _title_for(sz)
-        try:
-            rec = _collect_one_filtered_chip(
-                d, f"{tag}_s{len(out)+1}_{sz}", target_chip, base, variant_title,
-                size_override=sz, click_xy=(target_chip["cx"], target_chip["cy"]), infer_size=False,
-                size_price=size_prices.get(sz), size_price_note=_price_note(sz),
-                size_note=f"购买规格面板列出该颜色全部 {len(target_sizes)} 个尺码；"
-                          f"最近购买平铺芯片行实时定位并点击『{target_chip['text']}』。")
-            rec["size_order_in_color"] = len(out) + 1
-            rec["size_count_in_color"] = len(target_sizes)
-            if not rec.get("filter_applied"):
-                rec["error"] = "点击芯片后规格一致性校验未通过，已拒绝写入耗时/走势"
-        except Exception as e:
-            rec = {**base, "variant_title": variant_title, "size": sz, "error": str(e),
-                   "current_price": _price_rec(sz),
-                   "current_price_note": _price_note(sz) if size_prices.get(sz) is None else None,
-                   "filter_applied": False,
-                   "sell_100_time": {"value": None, "unit": None, "method": "unavailable"},
-                   "price_history": [], "timeline_samples": [],
-                   "price_history_note": "芯片点击或采集失败，未写入未核实数值"}
-        out.append(rec)
-        print(f"    {variant_title} | ¥{(rec.get('current_price') or {}).get('value')} | "
-              f"100件 {(rec.get('sell_100_time') or {}).get('value')}"
-              f"{(rec.get('sell_100_time') or {}).get('unit') or ''}"
-              f" | 走势 {len(rec.get('price_history') or [])} 点 | 筛选 {rec.get('filter_applied')}", flush=True)
+        return sorted(merged.values(), key=lambda c: c["x"])
+
+    # 阶段 A：从最左建立「尺码 -> 横向页码/芯片」索引。
+    # 平铺芯片行按颜色×尺码横向铺开，同色尺码可能跨相邻两页（如 XS/S/M/L 与 XL/XXL/XXXL），
+    # 不能只在「选择规格」跳转后的单页附近找，也不能见别的颜色就提前退出。
+    _reset_chip_row_home(d, f"{tag}_home")
+    index: dict[str, tuple[int, dict[str, str]]] = {}
+    last_page = -1
+    for pg in range(36):
+        if not _ensure_sheet_open(d, f"{tag}_ia{pg}"):
+            break
+        _scroll_sheet_top(d, f"{tag}_it{pg}")
+        chips = _page_chips(f"{tag}_iz{pg:02d}")
+        for c in chips:
+            sz = c["size"].upper()
+            if sz in pending and sz not in index and _chip_belongs_to_color(c["color"], color_name):
+                index[sz] = (pg, c)
+        last_page = pg
+        if len(index) >= len(target_sizes) or not target_sizes:
+            break
+        d.drag(1800, 482, 450, 482, steps=18)
+        time.sleep(0.15)
+        d.see(f"{tag}_inext{pg:02d}", retries=1)
+    print(f"  [chip-index] {color_name}: 扫描 {last_page+1} 页，定位 {len(index)}/{len(target_sizes)} 个尺码 "
+          f"({','.join(sorted(index))})", flush=True)
+
+    # 阶段 B：从阶段 A 停下的位置逐页向左扫，现场 OCR 识别本页目标芯片并逐个点击；
+    # 不依赖滑动次数的绝对页码（横向列表有惯性，累计误差会导致页码偏移）。
+    out: list[dict[str, Any]] = []
+    for step in range(last_page + 4):
+        if not pending:
+            break
+        if not _ensure_sheet_open(d, f"{tag}_bopen{step}"):
+            break
+        _scroll_sheet_top(d, f"{tag}_bt{step}")
+        chips = _page_chips(f"{tag}_bz{step:02d}")
+        todo = [c for c in chips
+                if c["size"].upper() in pending
+                and _chip_belongs_to_color(c["color"], color_name)
+                and 80 <= c["cx"] <= 1950 and 455 <= c["cy"] <= 525]
+        todo.sort(key=lambda c: -c["x"])
+        for live in todo:
+            sz = live["size"].upper()
+            if sz not in pending:
+                continue
+            pending.discard(sz)
+            variant_title = _title_for(sz)
+            try:
+                if not _sheet_open_ok(d.last_items):
+                    raise RuntimeError("弹层已关闭，芯片横向位置丢失")
+                _scroll_sheet_top(d, f"{tag}_bs{len(out)+1}_{sz}")
+                rec = _collect_one_filtered_chip(
+                    d, f"{tag}_s{len(out)+1}_{sz}", live, base, variant_title,
+                    size_override=sz, click_xy=(live["cx"], live["cy"]), infer_size=False,
+                    size_price=size_prices.get(sz), size_price_note=_price_note(sz),
+                    size_note=f"购买规格面板列出该颜色全部 {len(target_sizes)} 个尺码；"
+                              f"最近购买平铺芯片行按横向页码扫描并点击『{live['text']}』。")
+                rec["size_order_in_color"] = len(out) + 1
+                rec["size_count_in_color"] = len(target_sizes)
+                if not rec.get("filter_applied"):
+                    rec["error"] = "点击芯片后规格一致性校验未通过，已拒绝写入耗时/走势"
+            except Exception as e:
+                rec = {**base, "variant_title": variant_title, "size": sz, "error": str(e),
+                       "current_price": _price_rec(sz),
+                       "current_price_note": _price_note(sz) if size_prices.get(sz) is None else None,
+                       "filter_applied": False,
+                       "sell_100_time": {"value": None, "unit": None, "method": "unavailable"},
+                       "price_history": [], "timeline_samples": [],
+                       "price_history_note": "芯片点击或采集失败，未写入未核实数值"}
+            out.append(rec)
+            print(f"    {variant_title} | ¥{(rec.get('current_price') or {}).get('value')} | "
+                  f"100件 {(rec.get('sell_100_time') or {}).get('value')}"
+                  f"{(rec.get('sell_100_time') or {}).get('unit') or ''}"
+                  f" | 走势 {len(rec.get('price_history') or [])} 点 | 筛选 {rec.get('filter_applied')}", flush=True)
         if pending:
-            # Timeline scrolling can dismiss and reopen the sheet (resetting the
-            # horizontal chip row to '全部'); re-anchor to this color's group.
-            _jump_chip_row_to_color(d, f"{tag}_r{len(out)}", color_name)
-            _reset_chip_row_home(d, f"{tag}_rh{len(out)}")
+            d.drag(450, 482, 1800, 482, steps=18)
+            time.sleep(0.15)
+            d.see(f"{tag}_bnext{step:02d}", retries=1)
     for sz in sorted(pending):
         out.append({**base, "variant_title": _title_for(sz), "size": sz,
                     "current_price": _price_rec(sz),
