@@ -229,7 +229,7 @@ svg text{fill:#6b7688;font-size:11px}
         <button class="primary" id="addBrand">添加品牌</button>
       </div>
       <div id="addFeedback" style="margin-top:10px;font-size:13px;min-height:18px"></div>
-      <div class="sub" style="margin-top:10px">美妆走「色号」筛选链路；服装走「颜色/花样 × 尺码」两级筛选链路；采集完成后自动联网核验日本/韩国/中国香港专柜价（无真实来源则留空）。多个品牌按顺序排队，得物 App 同一时间只能执行一个任务。</div>
+      <div class="sub" style="margin-top:10px">美妆走「色号」筛选链路；服装走「颜色/花样 × 尺码」两级筛选链路；采集完成后自动联网核验日本/韩国/中国香港专柜价（无真实来源则留空），并对当前价/走势缺失项做有预算上限的定向重采（最多 8 条 / 180 秒，单条仅重试一次）。多个品牌按顺序排队，得物 App 同一时间只能执行一个任务。</div>
     </div>
     <div class="panel">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">

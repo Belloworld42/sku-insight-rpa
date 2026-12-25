@@ -118,11 +118,14 @@ def _return_to_results(d: AppDriver, tag: str) -> bool:
 
 def repair_brand(brand: str, ranks: set[int] | None = None,
                  data_path: Path | None = None, max_items: int | None = None,
-                 force: bool = False) -> dict[str, Any]:
+                 force: bool = False, max_seconds: float | None = None) -> dict[str, Any]:
+    started = time.monotonic()
+    deadline = started + max_seconds if max_seconds and max_seconds > 0 else None
     data_path = data_path or (DATA / f"{brand.lower().replace(' ', '_')}_variant_data.json")
     data = json.loads(data_path.read_text(encoding="utf-8"))
     targets = [s for s in data.get("skus", [])
-               if (force or not s.get("price_history")) and (ranks is None or int(s["rank"]) in ranks)]
+               if (force or not s.get("price_history") or not (s.get("current_price") or {}).get("value"))
+               and (ranks is None or int(s["rank"]) in ranks)]
     if max_items:
         targets = targets[:max_items]
     run_dir = ROOT / "runs" / f"{brand.lower().replace(' ', '_')}_trend_repair_{TODAY.isoformat()}"
@@ -163,6 +166,11 @@ def repair_brand(brand: str, ranks: set[int] | None = None,
             raise RuntimeError(f"搜索『{brand}』仅识别 {len(cards)} 个卡片，无法安全定位商品")
         for s in targets:
             rank = int(s["rank"])
+            if deadline is not None and time.monotonic() >= deadline:
+                audit.append({"rank": rank, "outcome": "budget_exceeded",
+                              "error": f"复采预算 {max_seconds:g}s 已用尽，停止后续条目"})
+                print(f"[trend_repair] 预算 {max_seconds:g}s 用尽，跳过剩余 {len(targets) - len(audit)} 条")
+                break
             pr = int(s.get("parent_rank") or 0)
             vi = int(s.get("variant_rank_in_series") or 0)
             name = s.get("variant_title") or ""
@@ -247,6 +255,22 @@ def repair_brand(brand: str, ranks: set[int] | None = None,
                             "shot": _rel(res["shot"]), "blob": res["blob"][:300],
                             "stats": res["stats"]})
                 _close_sheet(d)
+                # 命中细分筛选但详情当前价缺失时，按既有口径用趋势区真实成交/出价回填
+                if picked and not (s.get("current_price") or {}).get("value"):
+                    st = res["stats"] or {}
+                    if st.get("lowest_ask_price") is not None:
+                        val, ptype, src = st["lowest_ask_price"], "lowest_ask", "趋势区最低出价（细分可能缺货）"
+                    elif st.get("last_deal_price") is not None:
+                        val, ptype, src = st["last_deal_price"], "last_deal", "趋势区最近成交价"
+                    elif st.get("avg_transaction_price") is not None:
+                        val, ptype, src = st["avg_transaction_price"], "avg_transaction", "趋势区成交均价"
+                    else:
+                        val = None
+                    if val is not None:
+                        s["current_price"] = {"value": val, "currency": "CNY", "price_type": ptype,
+                                              "source": f"得物 App「最近购买」筛选细分后{src}",
+                                              "captured_at": now_iso()}
+                        rec["price_patched"] = val
                 if not picked:
                     # 未命中细分筛选就不允许写入（并清除此前可能残留的混合口径走势）
                     s["price_history"] = []
@@ -300,7 +324,9 @@ def repair_brand(brand: str, ranks: set[int] | None = None,
     ok = sum(1 for a in audit if a.get("outcome") == "patched")
     print(f"[trend_repair] {brand}: 成功补回 {ok}/{len(audit)}，审计 {_rel(run_dir / 'audit.json')}")
     return {"json": data_path, "csv": csv_path, "html": html_path,
-            "audit": run_dir / "audit.json", "patched": ok, "total": len(audit)}
+            "audit": run_dir / "audit.json", "patched": ok, "total": len(audit),
+            "elapsed_seconds": round(time.monotonic() - started, 1),
+            "budget_exceeded": any(a.get("outcome") == "budget_exceeded" for a in audit)}
 
 
 def main() -> None:

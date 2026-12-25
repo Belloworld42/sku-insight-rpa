@@ -23,6 +23,7 @@ from du_rpa.apparel_collector import run_apparel_collection
 from du_rpa.collector import run_collection
 from du_rpa.core import DATA
 from du_rpa.dashboard import build_dashboard
+from du_rpa.self_check import run_self_check, sync_fields_to_raw
 from du_rpa.variant_collector import run_variant_collection
 
 APPAREL_BRANDS = {
@@ -55,6 +56,14 @@ def main() -> None:
                     help="不跑得物 App，仅对已有细分数据重新核验/补齐日/韩/港专柜价")
     ap.add_argument("--skip-rpa", action="store_true", help="跳过得物 App 采集，使用已有 raw JSON")
     ap.add_argument("--parent-only", action="store_true", help="使用旧的 SPU 聚合级采集器")
+    ap.add_argument("--self-check", dest="self_check", action="store_true", default=True,
+                    help="默认开启：采集完成后自检当前价/走势缺失并有上限地定向重采")
+    ap.add_argument("--no-self-check", dest="self_check", action="store_false",
+                    help="关闭采集后自检重采")
+    ap.add_argument("--self-check-max-items", type=int, default=8,
+                    help="自检最多定向重采多少条细分 SKU（默认 8）")
+    ap.add_argument("--self-check-seconds", type=float, default=180,
+                    help="自检重采总时间预算秒数（默认 180，耗尽即停）")
     args = ap.parse_args()
 
     category = resolve_category(args.brand, args.category)
@@ -88,6 +97,20 @@ def main() -> None:
 
     paths = assemble(raw_path, brand=args.brand, live_fallback=args.live_overseas, variant=variant)
     build_dashboard()
+    if variant and args.self_check:
+        check = run_self_check(
+            paths["json"], args.brand, category,
+            max_items=args.self_check_max_items,
+            max_seconds=args.self_check_seconds,
+            rebuild=True,
+        )
+        sync_fields_to_raw(raw_path, paths["json"])
+        print(f"自检: 重采 {len(check['gui_retry_targets'])} 条 / "
+              f"上限 {args.self_check_max_items} 条，预算 {args.self_check_seconds:g}s，"
+              f"实际 {check['elapsed_seconds']}s，"
+              f"离线补回 价格{len(check['offline_recovered']['patched_price'])}条 / "
+              f"走势{len(check['offline_recovered']['patched_trend'])}条，"
+              f"审计 runs/{args.brand.lower().replace(' ', '_')}_self_check_audit.json")
     data = json.loads(paths["json"].read_text(encoding="utf-8"))
     print("\n=== 采集完成 ===")
     for p in paths.values():

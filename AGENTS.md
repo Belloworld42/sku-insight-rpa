@@ -38,6 +38,7 @@
 | `du_rpa/finalize_top10.py` | 质量收敛（去重、互补字段合并、同步 checkpoint → raw、重建全部产物） |
 | `du_rpa/chanel_finalize.py` | Chanel 专项按真实截图审计收敛 |
 | `du_rpa/price_patch.py` | 对已保存真实截图离线重 OCR 回填价格字段 |
+| `du_rpa/trend_repair.py` / `du_rpa/trend_offline_patch.py` / `du_rpa/self_check.py` | 定向复采、截图离线走势补回、采集后有预算上限的自检重采 |
 | `du_rpa/ui_builder.py` / `dashboard.py` / `assemble.py` / `thumbnails.py` | 单品牌报告、多品牌控制台、CSV、细分主图 |
 | `run.py` / `server.py` | 命令行入口与 `http://127.0.0.1:8765/` 可视化控制台服务 |
 
@@ -53,3 +54,4 @@
 - **细分筛选硬门禁（三条链路一致）**：`variant_collector.py`、`apparel_collector.py`、`trend_repair.py` 只有在 `filter_applied` / `picked` 为真（确实命中色号或颜色×尺码筛选；单规格商品须核对购买记录全为该规格）时才允许写入 `price_history`；否则清空并写 `price_history_note`，绝不允许「全部」混合口径冒充细分走势。
 - 走势缺失时应先查已存弹层截图是否被滚到购买记录区；`du_rpa/trend_repair.py` 可定向复采（回到顶部 → 点 90天 → 数字化），审计存 `runs/<brand>_trend_repair_*/audit.json`。对已保存真实截图中确有折线且命中细分的情况，`du_rpa/trend_offline_patch.py` 可用放大 OCR 补齐 y 轴刻度后离线数字化补回，审计存 `runs/trend_offline_patch_audit.json`。未命中细分筛选（停在「全部」混合口径）、截图错配或 App 未绘制青色折线的，必须清除/保持 `price_history=[]` 并在 `price_history_note` 注明原因，不得用混合口径替代或估算。
 - 日/韩/中国香港专柜价核验已集成进主流程：`assemble.merge_overseas()` 优先读 `data/verified_sources_<brand>.json`，缺失地区在 `run.py` 中默认联网检索（按 canonical 去重并回填缓存），`--no-live-overseas` 可关闭；控制台每行「核验专柜价」按钮走 `/api/overseas` → `run.py --overseas-only`，无真实来源保持 `price=null`。
+- **采集后自检（默认开启，`du_rpa/self_check.py`）**：先对缺失字段的已存真实截图做离线补救（零 GUI 耗时，只填空不覆写），再对「可恢复」的当前价/走势缺失条目定向重采；硬预算为 `--self-check-max-items`（默认 8 条）、`--self-check-seconds`（默认 180 秒）、每条最多重试一次，预算耗尽即停止并记录 `budget_exceeded`。已确认 App 未绘制青色折线、混合口径或截图错配的条目标为不可重试，避免浪费整体任务时间；自检报告存 `runs/<brand>_self_check_audit.json`，补回字段同步回 raw JSON；`--no-self-check` 可关闭。
