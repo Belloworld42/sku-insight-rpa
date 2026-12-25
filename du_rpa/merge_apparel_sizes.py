@@ -91,6 +91,8 @@ def merge(full_path: Path, collected_paths: list[Path], brand: str = "巴塔哥�
     for p in collected_paths:
         res = json.loads(p.read_text(encoding="utf-8"))
         raw_new.extend(res.get("skus", []))
+    # 丢弃「详情页未找到最近购买入口」等无尺码占位条目，避免污染按色号整组替换
+    raw_new = [r for r in raw_new if _size_key(r) and r.get("filter_applied") is not None]
     if not raw_new:
         raise ValueError("没有可合并的新采集记录")
 

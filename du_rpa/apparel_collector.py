@@ -1103,13 +1103,6 @@ def collect_all_sizes_by_chip_scan(d: AppDriver, tag: str,
         time.sleep(0.5)
         d.see(f"{tag}_sheet_wait{wk}", retries=1)
     target_sizes = [s.upper() for s in size_prices.keys()]
-    pending = set(target_sizes)
-    if not target_sizes:
-        cur_chips = _sheet_chips(d.last_items) + _sheet_chips_zoom(d, f"{tag}_initzoom")
-        target_sizes = [c["size"].upper() for c in cur_chips
-                        if _chip_belongs_to_color(c["color"], color_name)]
-        target_sizes = list(dict.fromkeys(target_sizes))
-        pending = set(target_sizes)
     def _title_for(sz: str) -> str:
         return f"{color_label}/{color_code}-{sz}" if color_code else f"{color_name}-{sz}"
     def _price_rec(sz: str) -> dict[str, Any] | None:
@@ -1131,21 +1124,31 @@ def collect_all_sizes_by_chip_scan(d: AppDriver, tag: str,
     _reset_chip_row_home(d, f"{tag}_home")
     index: dict[str, tuple[int, dict[str, str]]] = {}
     last_page = -1
+    stale_pages = 0
     for pg in range(36):
         if not _ensure_sheet_open(d, f"{tag}_ia{pg}"):
             break
         _scroll_sheet_top(d, f"{tag}_it{pg}")
         chips = _page_chips(f"{tag}_iz{pg:02d}")
+        before = len(index)
         for c in chips:
             sz = c["size"].upper()
-            if sz in pending and sz not in index and _chip_belongs_to_color(c["color"], color_name):
+            if sz not in index and _chip_belongs_to_color(c["color"], color_name):
                 index[sz] = (pg, c)
         last_page = pg
-        if len(index) >= len(target_sizes) or not target_sizes:
+        # 规格面板有尺码价时：找齐全部尺码即停；
+        # 规格面板未读到价时：同色尺码连续 1~2 页，连续 2 页无新尺码即停，不能第一页就退出。
+        if size_prices and set(size_prices.keys()) <= set(index):
             break
+        if not size_prices and index:
+            stale_pages = stale_pages + 1 if len(index) == before else 0
+            if stale_pages >= 2:
+                break
         d.drag(1800, 482, 450, 482, steps=18)
         time.sleep(0.15)
         d.see(f"{tag}_inext{pg:02d}", retries=1)
+    target_sizes = list(dict.fromkeys(list(size_prices.keys()) + sorted(index.keys())))
+    pending = set(target_sizes) - set(index)
     print(f"  [chip-index] {color_name}: 扫描 {last_page+1} 页，定位 {len(index)}/{len(target_sizes)} 个尺码 "
           f"({','.join(sorted(index))})", flush=True)
 
