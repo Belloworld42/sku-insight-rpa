@@ -1351,9 +1351,18 @@ def _open_verified_card(d: AppDriver, brand: str, i: int, parent_title: str,
 def run_apparel_collection(brand: str, top: int = 10, variants_per_product: int = 1,
                            out_dir: Path | None = None,
                            only_parents: set[int] | None = None,
-                           all_sizes: bool = True) -> dict[str, Any]:
+                           all_sizes: bool = True,
+                           max_minutes: float | None = None) -> dict[str, Any]:
     run_dir = out_dir or (RUNS / f"{brand.lower().replace(' ', '_')}_apparel_{date.today().isoformat()}")
     run_dir.mkdir(parents=True, exist_ok=True)
+    started_at = time.monotonic()
+    budget_exceeded = False
+    def _save_incremental() -> None:
+        (run_dir / "result.json").write_text(json.dumps({
+            "meta": {"brand": brand, "collected_at": now_iso(),
+                     "budget_exceeded": budget_exceeded},
+            "skus": all_skus,
+        }, ensure_ascii=False, indent=2), encoding="utf-8")
     d = AppDriver(run_dir=run_dir)
     d.activate()
     tokens = brand_tokens(brand)
@@ -1377,6 +1386,10 @@ def run_apparel_collection(brand: str, top: int = 10, variants_per_product: int 
     rank = 0
     for i, card in enumerate(cards):
         parent_rank = i + 1
+        if max_minutes and (time.monotonic() - started_at) / 60 >= max_minutes:
+            budget_exceeded = True
+            print(f"[apparel_collector] 时间预算 {max_minutes} 分钟用尽，停止采集", flush=True)
+            break
         if only_parents is not None and parent_rank not in only_parents:
             continue
         tag = f"p{parent_rank}"
@@ -1396,6 +1409,10 @@ def run_apparel_collection(brand: str, top: int = 10, variants_per_product: int 
             print(f"  颜色卡片 {len(popup.get('cards', []))} 个，取: " +
                   ", ".join(f"{c.get('name')}({c.get('price')})" for c in vcards))
             for vi, vc in enumerate(vcards):
+                if max_minutes and (time.monotonic() - started_at) / 60 >= max_minutes:
+                    budget_exceeded = True
+                    print(f"[apparel_collector] 时间预算 {max_minutes} 分钟用尽，停止采集", flush=True)
+                    break
                 vtag = f"{tag}v{vi+1}"
                 _open_apparel_series(d, vtag)
                 if variants_per_product > 1:
@@ -1470,6 +1487,7 @@ def run_apparel_collection(brand: str, top: int = 10, variants_per_product: int 
                     print(f"  -> #{rank} {rec['variant_title']} | ¥{(rec['current_price'] or {}).get('value')} | "
                           f"100件 {t100.get('value')}{t100.get('unit') or ''} ({t100.get('method')}) "
                           f"| 走势 {len(rec['price_history'])} 点 | 筛选 {rec['filter_applied']}", flush=True)
+                _save_incremental()
         except Exception as e:
             print(f"[apparel_collector] 商品 {parent_rank} 失败: {e}")
         # Return deterministically to the sorted brand result list; verify target card is present.
@@ -1495,6 +1513,8 @@ def run_apparel_collection(brand: str, top: int = 10, variants_per_product: int 
             "sell_100_definition": "「最近购买」按颜色×尺码筛选后，明确标注『仅展示最近100条购买记录』，第100条真实成交的相对时间",
             "no_fabrication_policy": "所有数值来自得物 App 真实界面；无法核实的字段保持 null/未获取",
             "run_dir": str(run_dir),
+            "max_minutes": max_minutes,
+            "budget_exceeded": budget_exceeded,
         },
         "skus": all_skus,
     }
