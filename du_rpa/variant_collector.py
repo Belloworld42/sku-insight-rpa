@@ -494,9 +494,20 @@ def collect_one_variant(d: AppDriver, run_dir: Path, tag: str, code: str | None,
             out[k] = s_stats[k]
 
     chart = _digitize_chart(d, tag)
-    out["price_history"] = chart["points"]
-    out["price_history_source"] = ("得物 App「最近购买」按色号筛选后的价格趋势折线（90天窗口，"
-                                   "按坐标轴刻度数字化，误差约 ±1~3 元）" if chart["points"] else None)
+    # 硬门禁：只有确实命中该细分筛选，才允许把 90 天折线写入 price_history；
+    # 否则弹层停在「全部」混合口径，不能当作细分 SKU 的走势。
+    if picked and chart["points"]:
+        out["price_history"] = chart["points"]
+        out["price_history_source"] = ("得物 App「最近购买」按色号筛选后的近 90 天价格趋势折线"
+                                       "（显式选中『90天』，按坐标轴刻度数字化，误差约 ±1~3 元）")
+        out["price_history_note"] = None
+    else:
+        out["price_history"] = []
+        out["price_history_source"] = None
+        out["price_history_note"] = (
+            "未能命中该色号/规格筛选，弹层可能停在「全部」混合口径，已拒绝写入走势以免误作细分趋势"
+            if not picked else "显式选中『90天』后 App 未绘制可数字化的青色折线"
+        )
     out["chart_calibration"] = chart["calibration"]
     out["evidence"]["chart_shot"] = chart["chart_shot"]
     out["purchase_records_label_raw"] = chart.get("purchase_records_label_raw")

@@ -247,7 +247,17 @@ def repair_brand(brand: str, ranks: set[int] | None = None,
                             "shot": _rel(res["shot"]), "blob": res["blob"][:300],
                             "stats": res["stats"]})
                 _close_sheet(d)
-                if res["points"]:
+                if not picked:
+                    # 未命中细分筛选就不允许写入（并清除此前可能残留的混合口径走势）
+                    s["price_history"] = []
+                    s["price_history_source"] = None
+                    s["chart_calibration"] = None
+                    s["price_history_note"] = (
+                        "定向复采未能命中该细分筛选（停留在全部/混合口径），已清除以免误作细分90天趋势"
+                    )
+                    rec["outcome"] = "unfiltered"
+                    print(f"[trend_repair] #{rank} 未命中细分筛选，拒绝写入走势")
+                elif res["points"]:
                     s["price_history"] = res["points"]
                     s["price_history_source"] = (
                         "得物 App「最近购买」筛选细分后的近 90 天价格趋势折线（显式选中『90天』，"

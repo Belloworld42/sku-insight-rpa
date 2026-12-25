@@ -394,10 +394,21 @@ def collect_one_apparel_variant(d: AppDriver, run_dir: Path, tag: str,
         if s_stats.get(k) is not None:
             out[k] = s_stats[k]
     chart = _digitize_chart(d, tag)
-    out["price_history"] = chart["points"]
-    out["price_history_source"] = (
-        "得物 App「最近购买」按颜色×尺码筛选后的价格趋势折线（按坐标轴刻度数字化，误差约 ±1~3 元）"
-        if chart["points"] else None)
+    picked_chip = bool(out.get("filter_applied"))
+    # 硬门禁：未命中颜色/尺码筛选时禁止写入走势，避免「全部」混合口径冒充细分 SKU 趋势。
+    if picked_chip and chart["points"]:
+        out["price_history"] = chart["points"]
+        out["price_history_source"] = (
+            "得物 App「最近购买」按颜色×尺码筛选后的近 90 天价格趋势折线"
+            "（显式选中『90天』，按坐标轴刻度数字化，误差约 ±1~3 元）")
+        out["price_history_note"] = None
+    else:
+        out["price_history"] = []
+        out["price_history_source"] = None
+        out["price_history_note"] = (
+            "未能命中颜色×尺码筛选，弹层可能停在「全部」混合口径，已拒绝写入走势以免误作细分趋势"
+            if not picked_chip else "显式选中『90天』后 App 未绘制可数字化的青色折线"
+        )
     out["chart_calibration"] = chart["calibration"]
     out["evidence"]["chart_shot"] = chart["chart_shot"]
     out["purchase_records_label_raw"] = chart.get("purchase_records_label_raw")
