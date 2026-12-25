@@ -587,16 +587,25 @@ function setOnline(ok){
   document.getElementById('offlineHint').style.display = ok ? 'none' : 'block';
   if(!ok) renderOffline();
 }
-let seenUpdated = null, probing = false;
+let seenUpdated = null, lastJobKey = null, probing = false;
+function reloadFresh(){
+  // Static/preview copies (file:// or another port) must navigate to the live
+  // console so the rebuilt index.html with new datasets is actually loaded.
+  if(location.origin === API_BASE) location.reload();
+  else location.href = API_BASE + '/' + location.search;
+}
 function refreshState(){
   if(!ONLINE) return;
   api('/state').then(s=>{
     BRANDS = s.brands || BRANDS;
     renderBrands(); renderState(s);
-    if(seenUpdated !== null && s.datasets_updated_at && s.datasets_updated_at !== seenUpdated){
-      location.reload();
-    }
+    const top = (s.jobs||[])[0] || null;
+    const jobKey = top ? [top.brand, top.status, top.finished_at].join('|') : '';
+    const dataChanged = seenUpdated !== null && s.datasets_updated_at && s.datasets_updated_at !== seenUpdated;
+    const jobDone = lastJobKey !== null && jobKey !== lastJobKey && top && top.status === 'done';
     seenUpdated = s.datasets_updated_at;
+    lastJobKey = jobKey;
+    if(dataChanged || jobDone) reloadFresh();
   }).catch(()=>{ setOnline(false); });
 }
 function probeBackend(manual=false){
@@ -608,6 +617,11 @@ function probeBackend(manual=false){
     BRANDS = s.brands || BRANDS;
     if(wasOffline) lastLogLen = -1;
     renderBrands(); renderState(s);
+    if(seenUpdated === null){
+      seenUpdated = s.datasets_updated_at;
+      const top = (s.jobs||[])[0] || null;
+      lastJobKey = top ? [top.brand, top.status, top.finished_at].join('|') : '';
+    }
     if(manual) setFeedback('已连接本地 RPA 服务 ' + API_BASE);
     return true;
   }).catch(()=>{ setOnline(false); return false; }).finally(()=>{ probing = false; });
