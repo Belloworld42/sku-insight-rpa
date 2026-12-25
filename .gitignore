@@ -1,0 +1,21 @@
+# Python bytecode / macOS metadata
+__pycache__/
+*.py[cod]
+.DS_Store
+
+# GUI RPA run artifacts: screenshots, checkpoints, probe logs (~8.7 GB)
+runs/
+
+# Generated self-contained HTML dashboards (embed base64 screenshots, rebuildable)
+index.html
+*_variant_data_report.html
+趋势走势诊断.html
+
+# Derived thumbnails and one-off diagnostic / repair JSONs
+data/thumbs/
+data/test_*
+data/*_repair*.json
+
+# Local environment
+.venv/
+.env
