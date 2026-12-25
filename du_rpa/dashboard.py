@@ -197,7 +197,7 @@ svg text{fill:#6b7688;font-size:11px}
     <table>
       <thead><tr>
         <th style="width:76px">细分主图</th><th>#</th><th>所属商品（销量榜）</th><th>细分 SKU / 色号·尺码</th><th>细分销量（得物原始展示）</th>
-        <th>卖出 100 件所需时间</th><th>当前价格</th><th>历史价格走势</th><th>日本专柜</th><th>韩国专柜</th><th>中国香港专柜</th>
+        <th>卖出 100 件所需时间</th><th>当前价格</th><th>近 90 天历史价格走势</th><th>日本专柜</th><th>韩国专柜</th><th>中国香港专柜</th>
       </tr></thead>
       <tbody id="rows"></tbody>
     </table>
@@ -301,15 +301,12 @@ function hoursOf(t){ if(!t||t.value==null) return null; const u=(t.unit||'').toL
 function overseasCount(s){ const o=s.overseas||{}; return ['JP','KR','HK'].filter(k=>o[k]&&o[k].price!=null).length; }
 function kpiCard(lbl,val,hint){return `<div class="kpi"><div class="lbl">${lbl}</div><div class="val">${val}</div><div class="hint">${hint||''}</div></div>`;}
 function renderKpis(){
-  const prices = SKUS.map(priceObj).filter(Boolean).map(p=>p.value);
-  const avg = prices.length ? prices.reduce((a,b)=>a+b,0)/prices.length : null;
   const vol = SKUS.filter(s=>s.variant_sales_count!=null).sort((a,b)=>b.variant_sales_count-a.variant_sales_count)[0];
   const ov = SKUS.reduce((a,s)=>a+overseasCount(s),0);
   const exact = SKUS.filter(s=>(s.sell_100_time||{}).method==='app_variant_exact').length;
   document.getElementById('kpis').innerHTML =
     kpiCard('细分 SKU 数', SKUS.length, '来自销量前 '+new Set(SKUS.map(s=>s.parent_rank)).size+' 个商品') +
     kpiCard('最高细分销量', vol&&vol.variant_sales_count!=null?fmt(vol.variant_sales_count):'—', vol?esc((vol.variant_title||'').slice(0,20)):'服装弹窗无销量数值') +
-    kpiCard('平均当前价', avg!=null?'¥'+fmt(avg,0):'—', prices.length+' 个 SKU 有真实价格') +
     kpiCard('精确 100 条口径', exact+' / '+SKUS.length, '筛选细分后明确标注100条') +
     kpiCard('海外来源核验', ov+' / '+(SKUS.length*3), '日本 / 韩国 / 中国香港');
 }
@@ -379,7 +376,7 @@ function render(){
   });
 }
 function lineChart(pts){
-  if(!pts||pts.length<2) return '<div class="empty" style="padding:24px">暂无可绘制的历史价格数据</div>';
+  if(!pts||pts.length<2) return '<div class="empty" style="padding:24px">暂无可绘制的近 90 天历史价格数据</div>';
   const W=880,H=240,pad={l:58,r:18,t:16,b:34};
   const vs=pts.map(p=>p.price), mn=Math.min(...vs), mx=Math.max(...vs), span=(mx-mn)||1;
   const lo=mn-span*0.12, hi=mx+span*0.12;
@@ -439,7 +436,7 @@ function openDetail(rank){
         <div class="note">所有价格均附可点击来源链接；未检索到可信来源时保持「未获取」，不做估算或填充。</div>
       </div>
     </div>
-    <div class="card"><h3>该细分 SKU 历史价格走势（得物 App 筛选细分后采集）</h3>${lineChart(s.price_history)}
+    <div class="card"><h3>该细分 SKU 近 90 天历史价格走势（得物 App 筛选细分后采集）</h3>${lineChart(s.price_history)}
       ${s.price_history_note?`<div class="note" style="color:#c97a00">${esc(s.price_history_note)}</div>`:''}
       <div class="legend"><span><i class="dot" style="background:#d5304a"></i>得物价格</span>
       <span>成交均价：${s.avg_transaction_price!=null?'¥'+fmt(s.avg_transaction_price,2):'—'} · 想要人数：${fmt(s.want_count)}</span>

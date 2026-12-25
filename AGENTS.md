@@ -49,4 +49,6 @@
 - 启动 RPA 前确保得物 App 可激活、macOS 辅助功能权限已授权、Mac 未锁屏。
 - 列表前展示细分 SKU 主图并可点击放大；证据截图支持直接预览与 lightbox。
 - 所有列表与导出 CSV 默认按「卖出 100 件耗时：短 → 长」排序（无耗时的数据排末尾），可选切换其他排序。
+- 页首不展示「平均当前价」KPI；价格走势统一标注为「近 90 天历史价格走势」，仅写入显式选中「90天」且命中细分筛选的真实折线像素数字化结果。
+- 走势缺失时应先查已存弹层截图是否被滚到购买记录区；`du_rpa/trend_repair.py` 可定向复采（回到顶部 → 点 90天 → 数字化），审计存 `runs/<brand>_trend_repair_*/audit.json`。未命中细分筛选（停在「全部」混合口径）或 App 未绘制青色折线的，必须清除/保持 `price_history=[]` 并注明原因，不得用混合口径替代。
 - 日/韩/中国香港专柜价核验已集成进主流程：`assemble.merge_overseas()` 优先读 `data/verified_sources_<brand>.json`，缺失地区在 `run.py` 中默认联网检索（按 canonical 去重并回填缓存），`--no-live-overseas` 可关闭；控制台每行「核验专柜价」按钮走 `/api/overseas` → `run.py --overseas-only`，无真实来源保持 `price=null`。

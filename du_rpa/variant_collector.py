@@ -216,6 +216,19 @@ def _pick_variant_in_filter(d: AppDriver, code: str | None, name: str, tag: str,
                 d.click(hit.center[0], hit.center[1], pause=0.85)
                 d.see(f"{tag}_specpicked")
                 return True
+    # Shade/variant chips often sit directly in the sheet's top row
+    # (e.g. '#039 枫糖棕', '10ml*5', '50ml'), without opening 选择规格.
+    chip_key = code or (name[:4] if name else "")
+    if chip_key:
+        cands = [it for it in d.last_items
+                 if it.conf >= 0.2 and 420 <= it.y <= 560
+                 and (chip_key.lower() in it.text.lower()
+                      or (code and f"#{code}" in it.text))]
+        if cands:
+            hit = min(cands, key=lambda x: len(x.text))
+            d.click(hit.center[0], hit.center[1], pause=0.85)
+            d.see(f"{tag}_chippicked")
+            return True
     key = code or name[:4]
     panel_open = False
     prev_sig = None
@@ -264,29 +277,25 @@ def _pick_variant_in_filter(d: AppDriver, code: str | None, name: str, tag: str,
 
 def _digitize_chart(d: AppDriver, tag: str) -> dict[str, Any]:
     """Capture the variant-filtered 90-day price-trend chart and digitize it."""
-    # 90天 tab in the sheet's chart header; sheets with fewer chip rows sit ~60px higher.
-    hit = None
-    for it in d.last_items:
-        if it.conf >= 0.25 and "90天" in it.text and 480 <= it.y <= 630 and it.x > 1650:
-            hit = it
+    # 若弹层被滚到购买记录区，先把内容滑回顶部，否则趋势图不在可视区。
+    for _ in range(5):
+        if any("得物价格趋势" in i.text for i in d.last_items):
             break
-    if not hit:
-        d.ocr_zoomed((1650, 470, 2040, 640), scale=3)
-        for it in d.last_items:
-            if "90天" in it.text and 480 <= it.y <= 630 and it.x > 1650:
-                hit = it
-                break
-    if hit:
-        # When OCR merges "90天|全部", aim at the left quarter (the 90天 half)
-        d.click(hit.x + hit.w * 0.25, hit.center[1], pause=0.55)
-    else:
-        _click_px(d, 1929, 585)
-    items = d.see(f"{tag}_chart", retries=2)
+        d.drag(1000, 700, 1000, 1450, steps=22)
+        time.sleep(0.4)
+        d.see(f"{tag}_chart_top", retries=1)
+    # OCR 常把「最新 30天 90天 全部」合并成一个框，按左 1/4 会误点 30天；
+    # 使用在 2048x1600 实机截图上校准过的 90天 标签中心坐标。
+    _click_px(d, 1935, 583)
+    time.sleep(0.55)
+    d.see(f"{tag}_chart", retries=2)
     d.ocr_zoomed((0, 520, 220, 900), scale=4)
     d.ocr_zoomed((1650, 470, 2040, 640), scale=3)
+    d.ocr_zoomed((30, 800, 2020, 900), scale=2)
     items = d.last_items
     shot = d.last_shot
-    dig = digitize(Path(shot), items, TODAY.year, step_days=None, max_points=35, max_date=TODAY) if shot else {"status": "failed", "points": []}
+    dig = digitize(Path(shot), items, TODAY.year, step_days=None, max_points=35,
+                   max_date=TODAY, window_days=90) if shot else {"status": "failed", "points": []}
     blob = _texts(items)
     stats = extract_trend_prices(blob)
     records = None

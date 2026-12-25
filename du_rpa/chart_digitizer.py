@@ -55,7 +55,8 @@ def _drop_y_outliers(y_ticks: list[tuple[float, float]]) -> tuple[list[tuple[flo
 
 def digitize(img_path: Path, items: list[OcrItem], ref_year: int,
              step_days: int | None = None, max_points: int = 40,
-             max_date: date | None = None) -> dict[str, Any]:
+             max_date: date | None = None,
+             window_days: int | None = None) -> dict[str, Any]:
     im = Image.open(img_path).convert("RGB")
     y_ticks: list[tuple[float, float]] = []
     x_ticks: list[tuple[float, float]] = []
@@ -71,18 +72,38 @@ def digitize(img_path: Path, items: list[OcrItem], ref_year: int,
                 x_ticks.append((it.x + it.w / 2, date(ref_year, mo, dy).toordinal()))
             except ValueError:
                 pass
-    if len(y_ticks) < 2 or len(x_ticks) < 2:
+    if len(y_ticks) < 2:
         return {"points": [], "status": "axis_not_found", "method": None}
+    x_from_window = False
+    if len(x_ticks) < 2:
+        # 部分窗口只渲染价格刻度而不显示日期刻度；仅当界面明确选中「90天」
+        # 且传入 window_days 时，才按窗口首尾日期线性映射真实折线像素。
+        if not (window_days and max_date):
+            return {"points": [], "status": "axis_not_found", "method": None}
+        x_from_window = True
 
     y_ticks, dropped_y = _drop_y_outliers(y_ticks)
+    # 同一刻度位可能被 OCR 重复识别，去重避免线性拟合被近邻重复点拉偏
+    x_ticks.sort()
+    x_dedup: list[tuple[float, float]] = []
+    for x, o in x_ticks:
+        if x_dedup and abs(x - x_dedup[-1][0]) < 25:
+            continue
+        x_dedup.append((x, o))
+    x_ticks = x_dedup
 
     # price = my * y + by ; ordinal = mx * x + bx
     my, by = _linear_fit([(y, p) for y, p in y_ticks])
-    mx, bx = _linear_fit([(x, o) for x, o in x_ticks])
     y_min = min(y for y, _ in y_ticks)
     y_max = max(y for y, _ in y_ticks)
-    x_min = min(x for x, _ in x_ticks)
-    x_max = max(x for x, _ in x_ticks)
+    if x_from_window:
+        x_min, x_max = 20.0, float(im.width - 20)
+        mx = (window_days - 1) / (x_max - x_min)
+        bx = max_date.toordinal() - (window_days - 1) - mx * x_min
+    else:
+        mx, bx = _linear_fit([(x, o) for x, o in x_ticks])
+        x_min = min(x for x, _ in x_ticks)
+        x_max = max(x for x, _ in x_ticks)
 
     # Collect teal trend-line pixels inside the plot rectangle
     col_y: dict[int, list[int]] = {}
@@ -117,8 +138,13 @@ def digitize(img_path: Path, items: list[OcrItem], ref_year: int,
     return {
         "points": points,
         "status": "digitized",
-        "method": "从得物 App「得物价格趋势」折线图真实像素数字化提取，按坐标轴刻度线性校准（误差约 ±1~3 元）",
+        "method": ("从得物 App「得物价格趋势」折线图真实像素数字化提取，按真实 y 轴刻度与"
+                   + ("90 天窗口首尾" if x_from_window else "x 轴日期刻度")
+                   + "线性校准（误差约 ±1~3 元）"),
         "y_axis": [{"label": p, "py": y} for y, p in y_ticks],
         "dropped_y_ticks": [{"label": p, "py": y} for y, p in dropped_y],
-        "x_axis": [{"label": date.fromordinal(o).isoformat(), "px": x} for x, o in x_ticks],
+        "x_axis": ([{"label": date.fromordinal(o).isoformat(), "px": x} for x, o in x_ticks]
+                   if not x_from_window else [
+                       {"label": (max_date - timedelta(days=window_days - 1)).isoformat(), "px": x_min},
+                       {"label": max_date.isoformat(), "px": x_max}]),
     }
