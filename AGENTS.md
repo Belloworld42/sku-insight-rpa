@@ -13,7 +13,8 @@
   不允许把未提交或未推送的改动留在工作区；本地与远端必须保持一致。
 - 若远端尚未配置、认证失败或网络不可达，必须显式告知用户需要补充的 remote 地址或授权，不得静默跳过推送；待远端恢复后第一时间补推。
 - 重要里程碑打版本 tag（已有 `v1.0.0`、`v1.1.0`）。
-- 遵守 `.gitignore`：不提交 `runs/`（约 8.7GB GUI 截图与断点）、`index.html` 与 `*_variant_data_report.html`（内嵌 base64 截图的可重建看板）、`data/thumbs/`、`__pycache__`、临时诊断文件。
+- **Git 只管理代码与运行配置，不管理采集数据**：`data/*.json`、`data/*.csv`（原始/收敛结果、海外核验来源等）以及 `runs/`（约 8.7GB GUI 截图与断点）、`index.html` 与 `*_variant_data_report.html`（可重建看板）、`data/thumbs/`、`__pycache__` 一律只留本地，不提交、不推送；唯一例外是品牌配置 `data/brands.json`。
+- 采集产物由 RPA 在本地生成，仓库克隆后运行采集即可重建；发现历史中误入库的数据文件时应从索引和 git 历史中清除。
 - 每次改动后运行基本校验：`python3 -m py_compile du_rpa/*.py run.py server.py`；若重建 HTML，抽取内嵌 `<script>` 用 `node --check` 校验；核对 JSON 与 CSV 条数一致、CSV 不含 `purchase_records_label_raw` 列。
 
 ## 2. 数据真实性红线（不可违反）
