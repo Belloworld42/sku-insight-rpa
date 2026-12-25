@@ -1,0 +1,48 @@
+# AGENTS.md — dewu-rpa
+
+本文件是仓库级工作约定，任何 AI 编码助手/代理在本仓库改动前必须阅读并遵守。
+
+## 1. Git 与 GitHub 提交规则（强制）
+
+- **任何改动**（代码、配置、脚本、数据、文档、本文件）完成后，立即执行：
+  ```bash
+  git add -A
+  git commit -m "<简明说明改动>"
+  git push origin main --tags
+  ```
+  不允许把未提交或未推送的改动留在工作区；本地与远端必须保持一致。
+- 若远端尚未配置、认证失败或网络不可达，必须显式告知用户需要补充的 remote 地址或授权，不得静默跳过推送；待远端恢复后第一时间补推。
+- 重要里程碑打版本 tag（已有 `v1.0.0`、`v1.1.0`）。
+- 遵守 `.gitignore`：不提交 `runs/`（约 8.7GB GUI 截图与断点）、`index.html` 与 `*_variant_data_report.html`（内嵌 base64 截图的可重建看板）、`data/thumbs/`、`__pycache__`、临时诊断文件。
+- 每次改动后运行基本校验：`python3 -m py_compile du_rpa/*.py run.py server.py`；若重建 HTML，抽取内嵌 `<script>` 用 `node --check` 校验；核对 JSON 与 CSV 条数一致、CSV 不含 `purchase_records_label_raw` 列。
+
+## 2. 数据真实性红线（不可违反）
+
+- 所有当前价、发售价、最低出价、成交均价、价格走势、细分销量、「卖出 100 件耗时」必须来自真实得物 App GUI 截图/OCR 或联网核验来源；无法确认的字段保持 `null` / `unverified`，**严禁编造、插值或拿全规格值冒充细分值**。
+- UI 与导出 CSV **不展示**全规格「购买记录（N万+）」累计数；该原始证据字段仅保留在 JSON 中供溯源。
+- 缺货细分若显示 `¥--`，可用趋势区真实「最低出价」回填，但必须在界面标注「最低出价 · 细分缺货」并同时保留最近成交价与发售价；连最低出价也为 `¥--` 时保持「未获取」。
+- 清洗/收敛数据时必须按真实截图逐条审计，审计依据可追溯，不得仅靠关键字猜删。
+
+## 3. 项目结构与关键入口
+
+| 路径 | 作用 |
+|---|---|
+| `swift/DURpaCore.swift` → `./durpa_core` | macOS CGEvent / Apple Vision OCR / 窗口截图核心 |
+| `du_rpa/core.py` | `AppDriver` 封装与 `extract_trend_prices()` 趋势区价格解析 |
+| `du_rpa/collector.py` | `search_brand()`：开屏广告/优惠券弹窗清理 + 销量榜导航与品牌硬校验 |
+| `du_rpa/variant_collector.py` | 美妆色号细分主链路（系列弹窗按销量排序 + 色号筛选购买记录 + 走势数字化） |
+| `du_rpa/apparel_collector.py` | 服装颜色×尺码细分主链路与品牌别名 |
+| `du_rpa/sub_top10.py` | 销量前 10 商品 × 细分销量前 10、动态滚动校准与断点续采 |
+| `du_rpa/finalize_top10.py` | 质量收敛（去重、互补字段合并、同步 checkpoint → raw、重建全部产物） |
+| `du_rpa/chanel_finalize.py` | Chanel 专项按真实截图审计收敛 |
+| `du_rpa/price_patch.py` | 对已保存真实截图离线重 OCR 回填价格字段 |
+| `du_rpa/ui_builder.py` / `dashboard.py` / `assemble.py` / `thumbnails.py` | 单品牌报告、多品牌控制台、CSV、细分主图 |
+| `run.py` / `server.py` | 命令行入口与 `http://127.0.0.1:8765/` 可视化控制台服务 |
+
+数据产物：`data/{brand}_variant_raw.json`（原始）、`data/{brand}_variant_data.json` / `.csv`（收敛后）、`{brand}_variant_data_report.html`、`index.html`（内嵌全品牌数据集）。
+
+## 4. UI 与运行约定
+
+- 多品牌控制台同时支持 `http://127.0.0.1:8765/`、`file://` 与 WorkBuddy 预览面板打开；API 固定指向 `http://127.0.0.1:8765`（CORS 已开启），刷新/自动跳转逻辑见 `dashboard.py` 的 `probeBackend()` 与 `reloadFresh()`。
+- 启动 RPA 前确保得物 App 可激活、macOS 辅助功能权限已授权、Mac 未锁屏。
+- 列表前展示细分 SKU 主图并可点击放大；证据截图支持直接预览与 lightbox。
