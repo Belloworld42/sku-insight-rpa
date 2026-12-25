@@ -398,6 +398,7 @@ def _embed_evidence_images(data: dict[str, Any], root: Path, max_width: int = 80
     for s in data.get("skus", []):
         ev = s.get("evidence") or {}
         imgs: list[dict[str, str]] = []
+        mixed_scope = bool(s.get("evidence_scope_warning"))
         for key in EVIDENCE_ORDER + [k for k in ev if k not in EVIDENCE_ORDER]:
             rel = ev.get(key)
             if not rel or not isinstance(rel, str):
@@ -423,8 +424,11 @@ def _embed_evidence_images(data: dict[str, Any], root: Path, max_width: int = 80
                     }
                 except Exception:
                     continue
+            label = EVIDENCE_LABELS.get(key, key)
+            if mixed_scope and key in ("sheet_filtered_shot", "chart_shot", "timeline_tail_shot"):
+                label += "（未筛选·全色号混合口径，未采纳）"
             imgs.append({
-                "label": EVIDENCE_LABELS.get(key, key),
+                "label": label,
                 "key": key,
                 "path": rel,
                 "src": img_id,
