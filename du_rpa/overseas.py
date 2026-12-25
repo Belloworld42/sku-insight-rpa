@@ -94,9 +94,12 @@ def extract_price(text: str, region: str) -> tuple[float | None, str | None]:
     return float(raw.replace(",", "")), m.group(0)
 
 
-def _domain_allowed(url: str, region: str) -> bool:
+def _domain_allowed(url: str, region: str, brand_token: str = "") -> bool:
     host = urlparse(url).netloc.lower()
-    return any(tok in host for tok in REGIONS[region]["allowed"])
+    tokens = list(REGIONS[region]["allowed"])
+    if brand_token and len(brand_token) >= 3:
+        tokens.append(brand_token.lower())
+    return any(tok in host for tok in tokens)
 
 
 def _fetch_text(url: str, max_bytes: int = 400_000) -> str:
@@ -138,8 +141,11 @@ def lookup_region(query: str, region: str, verified_cache: dict[str, Any] | None
         res.note = f"搜索失败: {type(e).__name__}"
         return res
 
-    candidates = sorted(hits, key=lambda h: (0 if _domain_allowed(h["url"], region) else 1))
+    m_brand = re.search(r"[A-Za-z]{3,}", query)
+    brand_token = m_brand.group(0) if m_brand else ""
+    candidates = sorted(hits, key=lambda h: (0 if _domain_allowed(h["url"], region, brand_token) else 1))
     for h in candidates[:8]:
+        allowed = _domain_allowed(h["url"], region, brand_token)
         text = f'{h["title"]} {h["snippet"]}'
         price, ptext = extract_price(text, region)
         if price is None:
@@ -153,7 +159,7 @@ def lookup_region(query: str, region: str, verified_cache: dict[str, Any] | None
             res.store = h["title"][:120]
             res.url = h["url"]
             res.snippet = re.sub(r"\s+", " ", text)[:400]
-            res.status = "verified" if _domain_allowed(h["url"], region) else "search_snippet"
+            res.status = "verified" if allowed else "search_snippet"
             res.verified_at = now_iso()
             res.note = "来自公开搜索结果，请点击来源链接复核" if res.status == "search_snippet" else None
             return res
@@ -170,8 +176,19 @@ def lookup_all(query: str, verified_cache: dict[str, Any] | None = None,
     return out
 
 
+def cache_path(brand: str) -> Path:
+    return DATA / f"verified_sources_{brand.lower().replace(' ', '_')}.json"
+
+
 def load_verified_cache(brand: str) -> dict[str, Any]:
-    p = DATA / f"verified_sources_{brand.lower().replace(' ', '_')}.json"
+    p = cache_path(brand)
     if p.exists():
         return json.loads(p.read_text(encoding="utf-8"))
     return {}
+
+
+def save_verified_cache(brand: str, cache: dict[str, Any]) -> Path:
+    """Persist newly confirmed public source prices for reuse on later runs."""
+    p = cache_path(brand)
+    p.write_text(json.dumps(cache, ensure_ascii=False, indent=2), encoding="utf-8")
+    return p

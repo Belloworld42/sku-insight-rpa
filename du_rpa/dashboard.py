@@ -84,6 +84,7 @@ button.primary:hover{background:#bf2740}
 button.blue{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:600}
 button.blue:hover{background:#235cd1}
 button.danger{color:var(--accent)}
+button.ov-one{color:var(--blue)}
 button:disabled{opacity:.5;cursor:not-allowed}
 .count{margin-left:auto;color:var(--muted);font-size:12px}
 .brandbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
@@ -177,11 +178,11 @@ svg text{fill:#6b7688;font-size:11px}
     <div class="toolbar">
       <input type="search" id="q" placeholder="搜索商品 / 色号 / 尺码 / 货号 / 来源..."/>
       <select id="sortBy">
+        <option value="time_asc" selected>卖100件耗时：短 → 长（默认）</option>
         <option value="rank">按商品销量榜 + 细分排序</option>
         <option value="variant_sales">按细分 SKU 销量</option>
         <option value="price_desc">当前价：高 → 低</option>
         <option value="price_asc">当前价：低 → 高</option>
-        <option value="time_asc">卖100件耗时：短 → 长</option>
         <option value="overseas">海外来源完整度</option>
       </select>
       <select id="filterQuality">
@@ -228,7 +229,7 @@ svg text{fill:#6b7688;font-size:11px}
         <button class="primary" id="addBrand">添加品牌</button>
       </div>
       <div id="addFeedback" style="margin-top:10px;font-size:13px;min-height:18px"></div>
-      <div class="sub" style="margin-top:10px">美妆走「色号」筛选链路；服装走「颜色/花样 × 尺码」两级筛选链路；多个品牌按顺序排队，得物 App 同一时间只能执行一个任务。</div>
+      <div class="sub" style="margin-top:10px">美妆走「色号」筛选链路；服装走「颜色/花样 × 尺码」两级筛选链路；采集完成后自动联网核验日本/韩国/中国香港专柜价（无真实来源则留空）。多个品牌按顺序排队，得物 App 同一时间只能执行一个任务。</div>
     </div>
     <div class="panel">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
@@ -344,9 +345,10 @@ function filtered(){
     if(by==='variant_sales') return (b.variant_sales_count??-1)-(a.variant_sales_count??-1);
     if(by==='price_desc') return (priceObj(b)?.value??-1)-(priceObj(a)?.value??-1);
     if(by==='price_asc') return (priceObj(a)?.value??Infinity)-(priceObj(b)?.value??Infinity);
-    if(by==='time_asc') return (hoursOf(a.sell_100_time)??Infinity)-(hoursOf(b.sell_100_time)??Infinity);
+    if(by==='rank') return (a.rank||0)-(b.rank||0);
     if(by==='overseas') return overseasCount(b)-overseasCount(a);
-    return (a.rank||0)-(b.rank||0);
+    // 默认：卖出 100 件最快优先；无耗时的数据排在末尾
+    return ((hoursOf(a.sell_100_time)??Infinity)-(hoursOf(b.sell_100_time)??Infinity)) || ((a.rank||0)-(b.rank||0));
   });
   return list;
 }
@@ -524,7 +526,7 @@ function renderBrands(){
     `<tr><td><input type="checkbox" class="bsel" data-i="${i}" ${b.enabled!==false?'checked':''}/></td>
      <td><b>${esc(b.name)}</b></td><td>${esc(CAT[b.category]||b.category)}</td>
      <td>${esc(b.top||10)} / ${esc(b.variants||10)}</td><td>${esc(b.last_run||'未采集')}</td>
-     <td><button class="run-one" data-i="${i}">启动采集</button> <button class="danger del-one" data-i="${i}">删除</button></td></tr>`
+     <td><button class="run-one" data-i="${i}">启动采集</button> <button class="ov-one" data-i="${i}">核验专柜价</button> <button class="danger del-one" data-i="${i}">删除</button></td></tr>`
   ).join('') || '<tr><td colspan="6" class="empty">暂无品牌，请在上方录入</td></tr>';
   document.querySelectorAll('.bsel').forEach(el=>el.onchange=()=>{
     BRANDS[Number(el.dataset.i)].enabled = el.checked;
@@ -532,6 +534,7 @@ function renderBrands(){
     else saveOfflineBrands();
   });
   document.querySelectorAll('.run-one').forEach(el=>el.onclick=()=>startRun([BRANDS[Number(el.dataset.i)]]));
+  document.querySelectorAll('.ov-one').forEach(el=>el.onclick=()=>startOverseas([BRANDS[Number(el.dataset.i)]]));
   document.querySelectorAll('.del-one').forEach(el=>el.onclick=()=>{
     const b=BRANDS[Number(el.dataset.i)];
     if(ONLINE){
@@ -552,6 +555,14 @@ function startRun(list){
   return api('/run',{method:'POST',body:JSON.stringify({brands:items})})
     .then(r=>{ refreshState(); setFeedback('已加入采集队列：' + (r.queued||[]).join('、')); })
     .catch(e=>alert('启动采集失败：'+e.message));
+}
+function startOverseas(list){
+  const items = (list||[]).filter(b=>b&&b.name);
+  if(!items.length) return alert('请先添加品牌');
+  if(!ONLINE) return alert('当前未连接本地 RPA 服务，无法联网核验专柜价。');
+  return api('/overseas',{method:'POST',body:JSON.stringify({brands:items.map(b=>b.name)})})
+    .then(r=>{ refreshState(); setFeedback('已加入专柜价核验队列：' + (r.queued||[]).join('、')); })
+    .catch(e=>alert('核验专柜价失败：'+e.message));
 }
 function renderState(s){
   const a=s.app||{}, run=s.running||{}, q=s.queue||[];

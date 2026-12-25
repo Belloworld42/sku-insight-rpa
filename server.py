@@ -76,14 +76,20 @@ def worker() -> None:
             time.sleep(0.3)
             continue
         name = item["name"]
-        cmd = [
-            sys.executable, "-u", str(ROOT / "run.py"),
-            "--brand", name,
-            "--category", item.get("category", "auto"),
-            "--top", str(item.get("top", 10)),
-            "--variants-per-product", str(item.get("variants", 10)),
-        ]
+        overseas_only = item.get("mode") == "overseas"
+        if overseas_only:
+            cmd = [sys.executable, "-u", str(ROOT / "run.py"),
+                   "--brand", name, "--overseas-only"]
+        else:
+            cmd = [
+                sys.executable, "-u", str(ROOT / "run.py"),
+                "--brand", name,
+                "--category", item.get("category", "auto"),
+                "--top", str(item.get("top", 10)),
+                "--variants-per-product", str(item.get("variants", 10)),
+            ]
         job = {"brand": name, "category": item.get("category", "auto"),
+               "mode": "overseas" if overseas_only else "collect",
                "status": "running", "started_at": time.strftime("%Y-%m-%d %H:%M:%S"),
                "finished_at": None, "error": None}
         with LOCK:
@@ -91,7 +97,10 @@ def worker() -> None:
             STATE["queue"] = [q["name"] for q in QUEUE]
             STATE["jobs"].insert(0, job)
             STATE["jobs"] = STATE["jobs"][:20]
-        log(f"=== 启动采集：{name}（类目 {item.get('category','auto')}，前 {item.get('top',10)} 个商品）===")
+        if overseas_only:
+            log(f"=== 核验日/韩/中国香港专柜价：{name}（仅联网检索，不跑得物 App）===")
+        else:
+            log(f"=== 启动采集：{name}（类目 {item.get('category','auto')}，前 {item.get('top',10)} 个商品，含专柜价联网核验）===")
         try:
             PROC = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE,
                                     stderr=subprocess.STDOUT, text=True, bufsize=1)
@@ -101,7 +110,7 @@ def worker() -> None:
             rc = PROC.wait()
             if rc == 0:
                 job["status"] = "done"
-                log(f"=== 完成：{name} ===")
+                log(f"=== 完成：{name}（{'专柜价核验' if overseas_only else '采集'}）===")
             else:
                 job["status"] = "stopped" if rc < 0 else "failed"
                 job["error"] = f"exit code {rc}"
@@ -221,6 +230,17 @@ class Handler(BaseHTTPRequestHandler):
                 })
             if not items:
                 return self._json({"error": "未指定要采集的品牌"}, 400)
+            with LOCK:
+                QUEUE.extend(items)
+                STATE["queue"] = [q["name"] for q in QUEUE]
+            return self._json({"ok": True, "queued": [i["name"] for i in items]})
+        if path == "/api/overseas":
+            names = body.get("brands") or ([body["brand"]] if body.get("brand") else [])
+            if isinstance(names, str):
+                names = [names]
+            items = [{"name": str(n).strip(), "mode": "overseas"} for n in names if str(n or "").strip()]
+            if not items:
+                return self._json({"error": "未指定要核验专柜价的品牌"}, 400)
             with LOCK:
                 QUEUE.extend(items)
                 STATE["queue"] = [q["name"] for q in QUEUE]

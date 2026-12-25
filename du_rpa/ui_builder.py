@@ -120,11 +120,11 @@ svg text{fill:#6b7688;font-size:11px}
   <div class="toolbar">
     <input type="search" id="q" placeholder="搜索商品 / 色号 / 货号 / 来源..."/>
     <select id="sortBy">
+      <option value="time_asc" selected>卖100件耗时：短 → 长（默认）</option>
       <option value="rank">按商品销量榜 + 细分排序</option>
       <option value="variant_sales">按细分 SKU 销量</option>
       <option value="price_desc">当前价：高 → 低</option>
       <option value="price_asc">当前价：低 → 高</option>
-      <option value="time_asc">卖100件耗时：短 → 长</option>
       <option value="overseas">海外来源完整度</option>
     </select>
     <select id="filterQuality">
@@ -229,9 +229,10 @@ function filtered(){
     if(by==='variant_sales') return (b.variant_sales_count??-1)-(a.variant_sales_count??-1);
     if(by==='price_desc') return (priceObj(b)?.value??-1)-(priceObj(a)?.value??-1);
     if(by==='price_asc') return (priceObj(a)?.value??Infinity)-(priceObj(b)?.value??Infinity);
-    if(by==='time_asc') return (hoursOf(a.sell_100_time)??Infinity)-(hoursOf(b.sell_100_time)??Infinity);
+    if(by==='rank') return (a.rank||0)-(b.rank||0);
     if(by==='overseas') return overseasCount(b)-overseasCount(a);
-    return (a.rank||0)-(b.rank||0);
+    // 默认：卖出 100 件最快优先；无耗时的数据排在末尾
+    return ((hoursOf(a.sell_100_time)??Infinity)-(hoursOf(b.sell_100_time)??Infinity)) || ((a.rank||0)-(b.rank||0));
   });
   return list;
 }

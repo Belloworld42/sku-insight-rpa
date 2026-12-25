@@ -48,3 +48,5 @@
 - 多品牌控制台同时支持 `http://127.0.0.1:8765/`、`file://` 与 WorkBuddy 预览面板打开；API 固定指向 `http://127.0.0.1:8765`（CORS 已开启），刷新/自动跳转逻辑见 `dashboard.py` 的 `probeBackend()` 与 `reloadFresh()`。
 - 启动 RPA 前确保得物 App 可激活、macOS 辅助功能权限已授权、Mac 未锁屏。
 - 列表前展示细分 SKU 主图并可点击放大；证据截图支持直接预览与 lightbox。
+- 所有列表与导出 CSV 默认按「卖出 100 件耗时：短 → 长」排序（无耗时的数据排末尾），可选切换其他排序。
+- 日/韩/中国香港专柜价核验已集成进主流程：`assemble.merge_overseas()` 优先读 `data/verified_sources_<brand>.json`，缺失地区在 `run.py` 中默认联网检索（按 canonical 去重并回填缓存），`--no-live-overseas` 可关闭；控制台每行「核验专柜价」按钮走 `/api/overseas` → `run.py --overseas-only`，无真实来源保持 `price=null`。

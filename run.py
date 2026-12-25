@@ -47,8 +47,12 @@ def main() -> None:
     ap.add_argument("--top", type=int, default=10, help="品牌销量榜前 N 个商品")
     ap.add_argument("--variants-per-product", type=int, default=10,
                     help="每个商品取系列内销量前 K 个细分 SKU（默认 10）")
-    ap.add_argument("--live-overseas", action="store_true",
-                    help="对未在 verified_sources 中核验的地区执行实时联网检索")
+    ap.add_argument("--live-overseas", dest="live_overseas", action="store_true", default=True,
+                    help="默认开启：对未在 verified_sources 中核验的日/韩/港专柜价执行实时联网检索")
+    ap.add_argument("--no-live-overseas", dest="live_overseas", action="store_false",
+                    help="仅使用已核验缓存，不联网检索专柜价")
+    ap.add_argument("--overseas-only", action="store_true",
+                    help="不跑得物 App，仅对已有细分数据重新核验/补齐日/韩/港专柜价")
     ap.add_argument("--skip-rpa", action="store_true", help="跳过得物 App 采集，使用已有 raw JSON")
     ap.add_argument("--parent-only", action="store_true", help="使用旧的 SPU 聚合级采集器")
     args = ap.parse_args()
@@ -57,6 +61,19 @@ def main() -> None:
     variant = not args.parent_only
     suffix = "variant_raw" if variant else "raw"
     raw_path = DATA / f"{args.brand.lower()}_{suffix}.json"
+    if args.overseas_only:
+        data_path = DATA / f"{args.brand.lower()}_variant_data.json"
+        if not data_path.exists():
+            raise SystemExit(f"未找到已有细分数据: {data_path}（请先执行一次 RPA 采集）")
+        paths = assemble(data_path, brand=args.brand, live_fallback=True, variant=True)
+        build_dashboard()
+        data = json.loads(paths["json"].read_text(encoding="utf-8"))
+        print("\n=== 专柜价核验完成 ===")
+        for p in paths.values():
+            print("输出:", p)
+        for r in ("JP", "KR", "HK"):
+            print(f"{r}: {sum(1 for s in data['skus'] if ((s.get('overseas') or {}).get(r) or {}).get('price') is not None)}/{len(data['skus'])}")
+        return
     if not args.skip_rpa:
         if variant and category == "apparel":
             raw = run_apparel_collection(args.brand, top=args.top,
