@@ -11,15 +11,8 @@ index.html
 *_variant_data_report.html
 趋势走势诊断.html
 
-# Collected data (raw / finalized / overseas verified) stays local, never in git
-data/*.json
-data/*.csv
-!data/brands.json
-
-# Derived thumbnails and one-off diagnostic / repair JSONs
-data/thumbs/
-data/test_*
-data/*_repair*.json
+# Runtime data directory: collected results, runtime brand config, thumbnails, diagnostics
+data/
 
 # Local environment
 .venv/
