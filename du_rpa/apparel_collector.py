@@ -246,15 +246,97 @@ def _hot_size_by_records(d: AppDriver, color_key: str, tag: str) -> tuple[str | 
     return best, counts
 
 
-def _pick_color_and_size(d: AppDriver, color_name: str, tag: str) -> dict[str, Any]:
-    """Choose color in 选择规格 panel, confirm, then pick its top size chip."""
-    out: dict[str, Any] = {"color": None, "size": None, "chip": None, "color_shot": None, "chip_shot": None}
+def _sheet_chips(items: list[OcrItem]) -> list[dict[str, str]]:
+    """Parse the horizontal '颜色-尺码' / '颜色-OS' chip row of the 最近购买 sheet."""
+    chips = []
+    for it in items:
+        if it.conf >= 0.2 and 440 <= it.y <= 520:
+            t = it.text.strip()
+            m = CHIP_SIZE_RE.match(t)
+            if m:
+                chips.append({"x": it.x, "cx": it.center[0], "cy": it.center[1],
+                              "text": t, "color": m.group(1).strip(), "size": m.group(2).strip()})
+    return sorted(chips, key=lambda c: c["x"])
+
+
+def _sheet_chips_zoom(d: AppDriver, tag: str) -> list[dict[str, str]]:
+    """Zoom-OCR the chip row to recover truncated color×size chip labels."""
+    if not d.last_shot:
+        return []
+    from PIL import Image, ImageEnhance, ImageOps
+    from .core import run_core
+    p = Path(d.last_shot)
+    im = Image.open(p).convert("L")
+    box = (0, 425, 2048, 540)
+    crop = ImageOps.autocontrast(im.crop(box), cutoff=1)
+    crop = ImageEnhance.Contrast(crop).enhance(1.8).resize(
+        ((box[2] - box[0]) * 2, (box[3] - box[1]) * 2), Image.LANCZOS)
+    zpath = p.with_name(p.stem + "_chipzoom.png")
+    crop.save(zpath)
+    res = run_core("ocr", str(zpath), timeout=120)
+    scale = 2.0
+    items = [OcrItem(str(i["text"]), float(i["conf"]),
+                     box[0] + float(i["x"]) / scale, box[1] + float(i["y"]) / scale,
+                     float(i["w"]) / scale, float(i["h"]) / scale)
+             for i in res.get("items", [])]
+    return _sheet_chips(items)
+
+
+def _sheet_open_ok(items: list[OcrItem]) -> bool:
+    """Only the bottom sheet shows the trend title / 100-note / chip row."""
+    blob = " ".join(i.text for i in items)
+    if any(k in blob for k in ("得物价格趋势", "仅展示最近100条", "鉴别记录")):
+        return True
+    return any("最近购买" in i.text and i.y < 430 for i in items) and bool(_sheet_chips(items))
+
+
+def _ensure_sheet_open(d: AppDriver, tag: str) -> bool:
+    """Reopen the 最近购买 bottom sheet if a sideways swipe dismissed it."""
+    if _sheet_open_ok(d.last_items):
+        return True
+    hit = d.find("最近购买") or d.find("分钟前购买")
+    if not hit:
+        return False
+    d.click(hit.center[0], hit.center[1], pause=0.75)
+    items = d.see(f"{tag}_sheet_reopen", retries=2)
+    return _sheet_open_ok(items)
+
+
+def _chip_belongs_to_color(chip_color: str, color_name: str) -> bool:
+    """Match a '颜色/色号' chip to a series color card by Chinese prefix or code."""
+    parts = re.split(r"[/（(]", color_name.lower())
+    cn = parts[0].strip()
+    code = parts[1].strip() if len(parts) > 1 else ""
+    cc = chip_color.lower()
+    if code and re.search(rf"(?:^|[^a-z0-9]){re.escape(code)}(?:$|[^a-z0-9])", cc):
+        return True
+    return bool(cn) and cn[:2] in cc
+
+
+def _pick_color_and_size(d: AppDriver, color_name: str, tag: str,
+                         select_size: bool = True) -> dict[str, Any]:
+    """Choose color in 选择规格 panel, confirm, and enumerate its size chips.
+
+    With `select_size=False` no size chip is clicked: the caller iterates every
+    size chip for that color. Narrow '款式' popups (e.g. beanies, color-OS) have
+    no 选择规格 panel; their chip row directly lists all color-size variants and
+    is returned as `direct_chips`.
+    """
+    out: dict[str, Any] = {"color": None, "size": None, "chip": None, "color_shot": None,
+                           "chip_shot": None, "chips": [], "direct_chips": []}
+    initial = d.last_items or []
+    direct = _sheet_chips(initial)
     panel = d.see(f"{tag}_specpanel", retries=2)
     if not any("选择规格" in i.text for i in panel):
         _click_px(d, 1998, 482)
         time.sleep(0.7)
         panel = d.see(f"{tag}_specpanel_retry", retries=2)
     if not any("选择规格" in i.text for i in panel):
+        if len(direct) >= 2:
+            out["direct_chips"] = direct
+            out["available_sizes"] = [c["size"] for c in direct]
+            out["color_shot"] = str(d.last_shot)
+            return out
         out["error"] = "未打开服装选择规格面板"
         return out
     color_key = re.sub(r"^.*?[:：]", "", re.sub(r"/.*$", "", color_name)).strip()
@@ -286,13 +368,14 @@ def _pick_color_and_size(d: AppDriver, color_name: str, tag: str) -> dict[str, A
             t = it.text.strip()
             m = CHIP_SIZE_RE.match(t)
             if m:
-                chips.append({"x": it.x, "text": t, "color": m.group(1).strip(), "size": m.group(2).strip()})
+                chips.append({"x": it.x, "cx": it.center[0], "cy": it.center[1],
+                              "text": t, "color": m.group(1).strip(), "size": m.group(2).strip()})
     chips.sort(key=lambda c: c["x"])
     out["available_sizes"] = [c["size"] for c in chips]
     # Some apparel detail sheets list all color×size chips in alphabetical size
     # order instead of hot-selling order. Detect that case and rank by real
     # purchase-record frequency for the chosen color.
-    same_color = [c for c in chips if c["color"].lower() == (color_name.split("/")[-1]).lower()]
+    same_color = [c for c in chips if _chip_belongs_to_color(c["color"], color_name)]
     sizes_seq = [c["size"].upper() for c in same_color]
     alpha_idx = [ALPHA_SIZE_ORDER.index(s) for s in sizes_seq if s in ALPHA_SIZE_ORDER]
     is_alpha = (len(same_color) >= 5 and len(alpha_idx) >= 5
@@ -317,6 +400,19 @@ def _pick_color_and_size(d: AppDriver, color_name: str, tag: str) -> dict[str, A
             d.click(hit.center[0], hit.center[1], pause=0.75)
             chips_items = d.see(f"{tag}_size_chips_reopen", retries=2)
             out["color_shot"] = str(d.last_shot)
+    # All size chips for the selected color (deduplicated by size, kept in UI order)
+    seen_sizes: set[str] = set()
+    size_chips: list[dict[str, str]] = []
+    for c in same_color:
+        key = c["size"].upper()
+        if key not in seen_sizes:
+            seen_sizes.add(key)
+            size_chips.append(c)
+    out["chips"] = size_chips
+    out["all_chips"] = chips
+    if not select_size:
+        out["chip_shot"] = str(d.last_shot)
+        return out
     # Dewu lists size chips in hot-selling order; skip cold/out-of-stock sizes
     # that have no recent transactions before locking onto the target SKU.
     for idx, pick in enumerate(chips[:4]):
@@ -331,10 +427,473 @@ def _pick_color_and_size(d: AppDriver, color_name: str, tag: str) -> dict[str, A
     return out
 
 
+def _scroll_sheet_top(d: AppDriver, tag: str) -> list[dict[str, str]]:
+    """Bring the 最近购买 sheet back to its top so the chip row is visible."""
+    for _ in range(5):
+        if not _ensure_sheet_open(d, f"{tag}_chk"):
+            return []
+        items = d.last_items or []
+        chips = _sheet_chips(items)
+        if chips and any("得物价格趋势" in i.text for i in items):
+            return chips
+        d.drag(1000, 700, 1000, 1450, steps=22)
+        time.sleep(0.3)
+        d.see(f"{tag}_scrolltop", retries=1)
+    return _sheet_chips(d.last_items)
+
+
+def _samples_match_chip(samples: list[dict[str, Any]], chip: dict[str, str]) -> bool:
+    """Reject mixed-scope ('全部') data: purchase rows must match the clicked chip."""
+    if not samples:
+        return False
+    size = (chip.get("size") or "").upper()
+    color = (chip.get("color") or "").lower()
+    parts = re.split(r"[/（(]", color)
+    color_key = parts[0].strip()[:2]
+    color_code = parts[1].strip() if len(parts) > 1 else ""
+    hits = 0
+    for r in samples:
+        v = (r.get("variant") or "").lower()
+        size_ok = (bool(re.search(rf"(?:^|[^a-z0-9]){re.escape(size.lower())}(?:$|[^a-z0-9])", v))
+                   if size and size != "OS" else ("os" in v))
+        color_ok = (not color_key) or (color_key in v) or (bool(color_code) and color_code in v)
+        if size_ok and color_ok:
+            hits += 1
+    return hits >= max(1, int(len(samples) * 0.75))
+
+
+def _zoom_variant_texts(shot_path: str | None) -> list[str]:
+    """Zoom-OCR the purchase-record variant column (faint mixed CJK/code text)."""
+    if not shot_path:
+        return []
+    from PIL import Image, ImageEnhance, ImageOps
+    from .core import run_core
+    p = Path(shot_path)
+    if not p.exists():
+        return []
+    im = Image.open(p).convert("L")
+    box = (550, 900, 1300, 1500)
+    crop = ImageOps.autocontrast(im.crop(box), cutoff=1)
+    crop = ImageEnhance.Contrast(crop).enhance(2.0).resize(
+        ((box[2] - box[0]) * 3, (box[3] - box[1]) * 3), Image.LANCZOS)
+    zpath = p.with_name(p.stem + "_varzoom.png")
+    crop.save(zpath)
+    res = run_core("ocr", str(zpath), timeout=120)
+    return [str(i["text"]).strip() for i in res.get("items", [])
+            if float(i.get("conf", 0)) >= 0.25 and re.search(r"(XL|XXL|XS|OS|L|M|S)\s*$", str(i["text"]).strip(), re.I)]
+
+
+def _texts_match_chip(texts: list[str], chip: dict[str, str]) -> bool:
+    """Verify zoomed purchase-row variant texts all belong to the clicked color×size chip."""
+    if not texts:
+        return False
+    size = (chip.get("size") or "").upper()
+    parts = re.split(r"[/（(]", (chip.get("color") or "").lower())
+    color_key = parts[0].strip()[:2]
+    color_code = parts[1].strip() if len(parts) > 1 else ""
+    hits = 0
+    for v in texts:
+        v = v.lower()
+        size_ok = (bool(re.search(rf"(?:^|[^a-z0-9]){re.escape(size.lower())}(?:$|[^a-z0-9])", v))
+                   if size and size != "OS" else ("os" in v))
+        color_ok = (not color_key) or (color_key in v) or (bool(color_code) and color_code in v)
+        if size_ok and color_ok:
+            hits += 1
+    return hits >= max(1, int(len(texts) * 0.75))
+
+
+def _infer_size_from_texts(texts: list[str]) -> str | None:
+    counts: dict[str, int] = {}
+    for v in texts:
+        m = re.search(r"(XXXL|XXL|XL|XS|OS|L|M|S)\s*$", v.strip(), re.I)
+        if m:
+            sz = m.group(1).upper()
+            counts[sz] = counts.get(sz, 0) + 1
+    return max(counts, key=counts.get) if counts else None
+
+
+def _infer_size_from_samples(samples: list[dict[str, Any]]) -> str | None:
+    """Read the real size token from purchase-record variant strings (OCR-safe)."""
+    counts: dict[str, int] = {}
+    for r in samples:
+        v = (r.get("variant") or "").strip()
+        m = re.search(r"(XXXL|XXL|XL|XS|OS|L|M|S)\s*$", v, re.I)
+        if m:
+            sz = m.group(1).upper()
+            counts[sz] = counts.get(sz, 0) + 1
+    return max(counts, key=counts.get) if counts else None
+
+
+def _collect_one_filtered_chip(d: AppDriver, tag: str, chip: dict[str, str],
+                               base: dict[str, Any], variant_title: str,
+                               size_override: str | None = None,
+                               size_note: str | None = None,
+                               click_xy: tuple[float, float] | None = None,
+                               infer_size: bool = False) -> dict[str, Any]:
+    """Click a single color×size chip and collect its genuine 100-unit time and 90-day trend."""
+    out = {**base}
+    out["size"] = size_override or chip.get("size")
+    out["variant_title"] = variant_title
+    out["spec_color"] = chip.get("color")
+    if size_note:
+        out["size_selection_note"] = size_note
+    out["sell_100_time"] = {"value": None, "unit": None, "method": "unavailable"}
+    out["price_history"] = []
+    out["price_history_source"] = None
+    out["filter_applied"] = False
+    if not _ensure_sheet_open(d, f"{tag}_ensure"):
+        raise RuntimeError("最近购买弹层已关闭且无法重开")
+    _scroll_sheet_top(d, f"{tag}_s{out['size'] or 'x'}")
+    if click_xy:
+        cx, cy = click_xy
+    else:
+        chips = _sheet_chips(d.last_items)
+        target = next((c for c in chips if c["text"] == chip["text"]), None) or chip
+        cx = target.get("cx", target["x"] + 60)
+        cy = target.get("cy", 482)
+    if not (80 <= cx <= 1950 and 455 <= cy <= 525):
+        raise RuntimeError(f"芯片点击坐标越界，拒绝误触关闭按钮: ({cx:.0f},{cy:.0f})")
+    d.click(cx, cy, pause=0.65)
+    if not _ensure_sheet_open(d, f"{tag}_afterclick"):
+        raise RuntimeError("点击芯片后弹层关闭，视为采集失败")
+    after = d.see(f"{tag}_s{out['size'] or 'x'}_picked", retries=2)
+    blob = _texts(after)
+    s_stats = extract_trend_prices(blob)
+    for k in ("avg_transaction_price", "last_deal_price", "lowest_ask_price", "release_price", "want_count"):
+        if s_stats.get(k) is not None:
+            out[k] = s_stats[k]
+    chart = _digitize_chart(d, f"{tag}_s{out['size'] or 'x'}")
+    for k in ("avg_transaction_price", "last_deal_price", "lowest_ask_price", "release_price", "want_count"):
+        if chart.get(k) is not None:
+            out[k] = chart[k]
+    out["chart_calibration"] = chart["calibration"]
+    out["evidence"]["chart_shot"] = chart["chart_shot"]
+    out["purchase_records_label_raw"] = chart.get("purchase_records_label_raw")
+    if not out.get("current_price") and out.get("lowest_ask_price") is not None:
+        out["current_price"] = {
+            "value": out["lowest_ask_price"], "currency": "CNY", "price_type": "lowest_ask",
+            "source": (f"得物 App「最近购买」趋势区最低出价（¥{out['lowest_ask_price']:g}；"
+                       "细分卡片/详情显示缺货 ¥-- 时的当前最低在卖报价）"),
+            "captured_at": now_iso(),
+        }
+    tl = _collect_filtered_timeline(d, f"{tag}_s{out['size'] or 'x'}_tl", None, variant_title)
+    out["timeline_explicit_100_note"] = tl["explicit_100_note"]
+    out["timeline_tail"] = tl["tail_record"]
+    out["timeline_samples"] = tl["samples"]
+    out["evidence"]["timeline_tail_shot"] = tl["tail_shot"]
+    vtxts = _zoom_variant_texts(tl["tail_shot"]) if infer_size else []
+    real_size = (_infer_size_from_texts(vtxts) or _infer_size_from_samples(tl["samples"])) if infer_size else None
+    check_chip = {**chip, "size": real_size or chip.get("size", "")}
+    if vtxts:
+        consistent = _texts_match_chip(vtxts, check_chip)
+    else:
+        consistent = bool(tl["samples"]) and _samples_match_chip(tl["samples"], check_chip)
+    if consistent and real_size and real_size != out["size"]:
+        out["size"] = real_size
+        cm_base = re.search(r"/\s*([A-Za-z0-9]{2,8})", base.get("variant_title") or "")
+        code = cm_base.group(1) if cm_base else ""
+        label = base.get("color") or re.sub(r"/.*$", "", base.get("variant_title") or "").strip()
+        out["variant_title"] = f"{label}/{code}-{real_size}" if code else f"{label}-{real_size}"
+    if not consistent:
+        out["filter_applied"] = False
+        out["evidence_scope_warning"] = True
+        msg = (f"点击芯片『{chip['text']}』后购买记录规格与所选细分不一致（疑似停在『全部』混合口径），"
+               "已拒绝写入该细分的 100 件耗时与 90 天走势，不做估算。")
+        out["price_history_note"] = msg
+        out["timeline_scope_note"] = msg
+        out["sell_100_time"] = {"value": None, "unit": None, "method": "unavailable", "formula": msg}
+        out["timeline_samples"] = []
+        return out
+    out["filter_applied"] = True
+    out["sell_100_time"] = tl["sell_100_time"]
+    if chart["points"]:
+        out["price_history"] = chart["points"]
+        out["price_history_source"] = (
+            "得物 App「最近购买」按颜色×尺码筛选后的近 90 天价格趋势折线"
+            "（显式选中『90天』，按坐标轴刻度数字化，误差约 ±1~3 元）")
+        out["price_history_note"] = None
+    else:
+        out["price_history_note"] = "已命中颜色×尺码筛选，但 App 未绘制可数字化的青色折线，保持空值不估算"
+    return out
+
+
+def collect_sizes_for_color(d: AppDriver, run_dir: Path, tag: str,
+                            color_name: str, color_price: float | None,
+                            color_price_text: str, parent_title: str,
+                            all_sizes: bool = True,
+                            only_size: str | None = None) -> list[dict[str, Any]]:
+    """Collect every size of one apparel color (or the exact color-OS beanie chip)."""
+    detail_items = d.last_items
+    price, price_text = read_detail_price(detail_items)
+    if price is None:
+        price, price_text = color_price, color_price_text
+    cm = re.search(r"/\s*([A-Za-z0-9]{2,8})", color_name)
+    color_code = cm.group(1) if cm else ""
+    color_label = re.sub(r"/.*$", "", color_name).strip()
+    detail_title = next((i.text for i in detail_items
+                         if "patagonia" in i.text.lower() or "巴塔哥尼亚" in i.text), "")
+    base: dict[str, Any] = {
+        "category": "apparel",
+        "gender": detect_gender(detail_title) or detect_gender(parent_title),
+        "color": color_label,
+        "variant_title": color_name,
+        "variant_code": None,
+        "variant_sales_label_raw": "",
+        "variant_sales_count": None,
+        "current_price": {"value": price, "currency": "CNY",
+                          "source": f"得物 App 服装颜色卡片/详情页展示价（{price_text or color_price_text or color_name}；同色各尺码通常同价）",
+                          "captured_at": now_iso()} if price is not None else None,
+        "evidence": {},
+        "available_sizes": [],
+        "timeline_samples": [],
+    }
+    hit = d.find("最近购买") or d.find("分钟前购买")
+    if not hit:
+        return [{**base, "error": "详情页未找到最近购买入口",
+                 "sell_100_time": {"value": None, "unit": None, "method": "unavailable"},
+                 "price_history": []}]
+    d.click(hit.center[0], hit.center[1], pause=0.7)
+    d.see(f"{tag}_sheet_open", retries=2)
+    for wk in range(8):
+        if any("购买记录" in i.text or "成交均价" in i.text for i in d.last_items):
+            break
+        time.sleep(0.5)
+        d.see(f"{tag}_sheet_wait{wk}", retries=1)
+    picked = _pick_color_and_size(d, color_name, tag, select_size=not all_sizes)
+    if picked.get("error"):
+        return [{**base, "error": picked["error"],
+                 "sell_100_time": {"value": None, "unit": None, "method": "unavailable"},
+                 "price_history": []}]
+    for k in ("color_shot", "chip_shot"):
+        if picked.get(k):
+            base["evidence"][k] = picked[k]
+    base["available_sizes"] = picked.get("available_sizes", [])
+    if picked.get("size_selection_note"):
+        base["size_selection_note"] = picked["size_selection_note"]
+    chips = picked.get("chips") or []
+    if picked.get("direct_chips"):
+        # Narrow '款式' popup (color-OS): each series card maps to exactly one chip.
+        want = re.split(r"[-/\s]", color_name)[0].strip().lower()
+        matched = [c for c in picked["direct_chips"] if c["color"].lower().startswith(want[:2])]
+        chips = matched[:1] or picked["direct_chips"][:1]
+    if not chips and picked.get("chip"):
+        chips = [{"x": 0.0, "cx": 0.0, "cy": 482, "text": picked["chip"],
+                  "color": color_label, "size": picked["size"] or ""}]
+    if not chips:
+        return [{**base, "error": "未识别出颜色×尺码芯片",
+                 "sell_100_time": {"value": None, "unit": None, "method": "unavailable"},
+                 "price_history": []}]
+    if only_size:
+        chips = [c for c in chips if (c.get("size") or "").upper() == only_size.upper()]
+    elif not all_sizes:
+        chips = chips[:1]
+    out: list[dict[str, Any]] = []
+    for idx, chip in enumerate(chips):
+        size = chip.get("size") or ""
+        title = (f"{color_label}/{color_code}-{size}" if color_code and size
+                 else (chip.get("text") or color_name))
+        note = base.get("size_selection_note")
+        if all_sizes and len(chips) > 1:
+            note = ((note + "；" if note else "")
+                    + f"逐一遍历该颜色全部 {len(chips)} 个尺码芯片（第 {idx+1}/{len(chips)} 个：{size}），按该尺码筛选后的真实购买记录与走势采集。")
+        try:
+            rec = _collect_one_filtered_chip(d, f"{tag}v{idx+1}", chip, base, title,
+                                             size_override=size, size_note=note)
+            rec["size_order_in_color"] = idx + 1
+            rec["size_count_in_color"] = len(chips)
+        except Exception as e:
+            rec = {**base, "variant_title": title, "size": size, "error": str(e),
+                   "filter_applied": False,
+                   "sell_100_time": {"value": None, "unit": None, "method": "unavailable"},
+                   "price_history": [], "timeline_samples": []}
+        out.append(rec)
+    _close_sheet(d)
+    return out
+
+
+def _chip_key(chip: dict[str, str]) -> tuple[str, str]:
+    """Stable identity for a color×size chip across OCR passes."""
+    color = re.split(r"[/（(]", (chip.get("color") or "").lower())[0].strip()[:2]
+    return (color, (chip.get("size") or "").upper())
+
+
+def _enumerate_chips(d: AppDriver, tag: str, max_swipes: int = 30) -> tuple[list[dict[str, str]], list[list[dict[str, str]]]]:
+    """Horizontally scroll the 最近购买 chip row and enumerate every color×size chip."""
+    for _ in range(4):
+        d.drag(450, 482, 1800, 482, steps=18)
+        time.sleep(0.15)
+        d.see(f"{tag}_chome", retries=1)
+    ordered: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    pages: list[list[dict[str, str]]] = []
+    last_new = 0
+    for p in range(max_swipes):
+        cur = _sheet_chips(d.last_items)
+        pages.append(cur)
+        new = 0
+        for c in cur:
+            k = _chip_key(c)
+            if k not in seen:
+                seen.add(k)
+                ordered.append(c)
+                new += 1
+        if new:
+            last_new = p
+        if p >= last_new + 3:
+            break
+        d.drag(1800, 482, 450, 482, steps=18)
+        time.sleep(0.15)
+        d.see(f"{tag}_chp{p+1:02d}", retries=1)
+    return ordered, pages
+
+
+def _goto_chip_page(d: AppDriver, tag: str, chip: dict[str, str],
+                    pages: list[list[dict[str, str]]], cur_page: int) -> tuple[dict[str, str] | None, int]:
+    """Scroll the chip row to the page containing `chip` and return the live OCR box."""
+    key = _chip_key(chip)
+    target_page = next((i for i, pg in enumerate(pages)
+                        if any(_chip_key(c) == key for c in pg)), cur_page)
+    page = cur_page
+    for _ in range(abs(target_page - page) + 2):
+        cur = _sheet_chips(d.last_items)
+        hit = next((c for c in cur if _chip_key(c) == key), None)
+        if hit:
+            return hit, page
+        if page < target_page:
+            d.drag(1800, 482, 450, 482, steps=18)
+            page += 1
+        elif page > target_page:
+            d.drag(450, 482, 1800, 482, steps=18)
+            page -= 1
+        else:
+            # OCR may have missed it on this page; probe adjacent pages once
+            d.drag(1800, 482, 450, 482, steps=18)
+            page += 1
+        time.sleep(0.15)
+        d.see(f"{tag}_chgo{page:02d}", retries=1)
+    cur = _sheet_chips(d.last_items)
+    hit = next((c for c in cur if _chip_key(c) == key), None)
+    return hit, page
+
+
+def _find_next_color_chip(d: AppDriver, tag: str, color_name: str,
+                          seen: set[tuple[str, str]]) -> dict[str, str] | None:
+    """Reset the chip row to its leftmost position and find the next unseen chip of `color_name`."""
+    if not _ensure_sheet_open(d, f"{tag}_open"):
+        return None
+    _scroll_sheet_top(d, tag)
+    for _ in range(3):
+        d.drag(700, 482, 1700, 482, steps=20)
+        time.sleep(0.15)
+        d.see(f"{tag}_home", retries=1)
+        _ensure_sheet_open(d, f"{tag}_homechk")
+    all_chips: list[dict[str, str]] = []
+    for p in range(24):
+        cur = _sheet_chips(d.last_items)
+        zoom = _sheet_chips_zoom(d, f"{tag}_z{p:02d}")
+        merged = {c["text"]: c for c in cur}
+        for c in zoom:
+            merged.setdefault(c["text"], c)
+        for c in merged.values():
+            key = _chip_key(c)
+            if key not in {_chip_key(x) for x in all_chips}:
+                all_chips.append(c)
+            if _chip_belongs_to_color(c["color"], color_name) and key not in seen:
+                if 80 <= c["cx"] <= 1950 and 455 <= c["cy"] <= 525:
+                    return c
+        d.drag(1700, 482, 700, 482, steps=20)
+        time.sleep(0.15)
+        d.see(f"{tag}_pg{p:02d}", retries=1)
+        if not _ensure_sheet_open(d, f"{tag}_pgchk{p:02d}"):
+            break
+    return None
+
+
+def collect_all_sizes_by_chip_scan(d: AppDriver, tag: str,
+                                   color_name: str, color_price: float | None,
+                                   color_price_text: str, parent_title: str) -> list[dict[str, Any]]:
+    """Enumerate all color×size chips and collect every size of `color_name`."""
+    from .core import extract_trend_prices
+    detail_items = d.last_items
+    price, price_text = read_detail_price(detail_items)
+    if price is None:
+        price, price_text = color_price, color_price_text
+    cm = re.search(r"/\s*([A-Za-z0-9]{2,8})", color_name)
+    color_code = cm.group(1) if cm else ""
+    color_label = re.sub(r"/.*$", "", color_name).strip()
+    detail_title = next((i.text for i in detail_items
+                         if "patagonia" in i.text.lower() or "巴塔哥尼亚" in i.text), "")
+    base: dict[str, Any] = {
+        "category": "apparel",
+        "gender": detect_gender(detail_title) or detect_gender(parent_title),
+        "color": color_label,
+        "variant_title": color_name,
+        "variant_code": None,
+        "variant_sales_label_raw": "",
+        "variant_sales_count": None,
+        "current_price": {"value": price, "currency": "CNY",
+                          "source": f"得物 App 服装颜色卡片/详情页展示价（{price_text or color_price_text or color_name}；同色各尺码通常同价）",
+                          "captured_at": now_iso()} if price is not None else None,
+        "evidence": {},
+        "timeline_samples": [],
+    }
+    hit = d.find("最近购买") or d.find("分钟前购买")
+    if not hit:
+        return [{**base, "error": "详情页未找到最近购买入口",
+                 "sell_100_time": {"value": None, "unit": None, "method": "unavailable"},
+                 "price_history": []}]
+    d.click(hit.center[0], hit.center[1], pause=0.7)
+    d.see(f"{tag}_sheet_open", retries=2)
+    for wk in range(8):
+        if any("购买记录" in i.text or "成交均价" in i.text for i in d.last_items):
+            break
+        time.sleep(0.5)
+        d.see(f"{tag}_sheet_wait{wk}", retries=1)
+    seen: set[tuple[str, str]] = set()
+    out: list[dict[str, Any]] = []
+    for idx in range(10):
+        found = _find_next_color_chip(d, f"{tag}_c{idx+1}", color_name, seen)
+        if not found:
+            break
+        chip = found
+        seen.add(_chip_key(chip))
+        size = chip["size"]
+        variant_title = f"{color_label}/{color_code}-{size}" if color_code else chip["text"]
+        try:
+            rec = _collect_one_filtered_chip(
+                d, f"{tag}_c{idx+1}_{size}", chip, base, variant_title,
+                size_override=size, click_xy=(chip["cx"], chip["cy"]), infer_size=True,
+                size_note=f"横向扫描芯片行命中颜色『{color_name}』的尺码芯片，按真实购买记录反推尺码并校验规格一致性。")
+            rec["size_order_in_color"] = idx + 1
+            rec["size_count_in_color"] = len(seen)
+        except Exception as e:
+            rec = {**base, "variant_title": variant_title, "size": size, "error": str(e),
+                   "filter_applied": False,
+                   "sell_100_time": {"value": None, "unit": None, "method": "unavailable"},
+                   "price_history": [], "timeline_samples": [],
+                   "price_history_note": "芯片点击或采集失败，未写入未核实数值"}
+        out.append(rec)
+        print(f"    芯片『{chip['text']}』-> {rec['variant_title']} | "
+              f"100件 {(rec.get('sell_100_time') or {}).get('value')}"
+              f"{(rec.get('sell_100_time') or {}).get('unit') or ''}"
+              f" | 走势 {len(rec.get('price_history') or [])} 点 | 筛选 {rec.get('filter_applied')}", flush=True)
+    base["available_sizes"] = [r.get("size") for r in out if r.get("size")]
+    _close_sheet(d)
+    return out
+
+
 def collect_one_apparel_variant(d: AppDriver, run_dir: Path, tag: str,
                                 color_name: str, color_price: float | None,
-                                color_price_text: str, parent_title: str) -> dict[str, Any]:
+                                color_price_text: str, parent_title: str,
+                                target_size: str | None = None) -> dict[str, Any]:
     """From the apparel detail page, drill into color × size and read its real 100-unit time & trend."""
+    if target_size:
+        res = collect_sizes_for_color(d, run_dir, tag, color_name, color_price,
+                                      color_price_text, parent_title,
+                                      all_sizes=True, only_size=target_size)
+        return res[0] if res else {"error": f"未找到尺码 {target_size}",
+                                   "sell_100_time": {"value": None, "unit": None, "method": "unavailable"},
+                                   "price_history": [], "evidence": {}, "filter_applied": False}
     detail_items = d.last_items
     price, price_text = read_detail_price(detail_items)
     if price is None:
@@ -485,7 +1044,8 @@ def _open_verified_card(d: AppDriver, brand: str, i: int, parent_title: str,
 
 def run_apparel_collection(brand: str, top: int = 10, variants_per_product: int = 1,
                            out_dir: Path | None = None,
-                           only_parents: set[int] | None = None) -> dict[str, Any]:
+                           only_parents: set[int] | None = None,
+                           all_sizes: bool = True) -> dict[str, Any]:
     run_dir = out_dir or (RUNS / f"{brand.lower().replace(' ', '_')}_apparel_{date.today().isoformat()}")
     run_dir.mkdir(parents=True, exist_ok=True)
     d = AppDriver(run_dir=run_dir)
@@ -505,7 +1065,8 @@ def run_apparel_collection(brand: str, top: int = 10, variants_per_product: int 
              if matches_brand(c.get("title", ""), tokens)
              and not any(p in c.get("title", "") for p in PROMO_TITLE_WORDS)][:top]
     (run_dir / "parent_cards.json").write_text(json.dumps(cards, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"[apparel_collector] 识别到 {len(cards)} 个「{brand}」有效商品，每个取销量前 {variants_per_product} 个颜色×尺码")
+    print(f"[apparel_collector] 识别到 {len(cards)} 个「{brand}」有效商品，每个取销量前 {variants_per_product} 个颜色，"
+          + ("每个颜色遍历全部尺码" if all_sizes else "每色仅取 1 个尺码"))
     all_skus: list[dict[str, Any]] = []
     rank = 0
     for i, card in enumerate(cards):
@@ -537,60 +1098,72 @@ def run_apparel_collection(brand: str, top: int = 10, variants_per_product: int 
                     _click_apparel_color_card(d, vc, vtag)
                 name = vc.get("name") or f"颜色#{vi+1}"
                 try:
-                    det = collect_one_apparel_variant(d, run_dir, vtag, name, vc.get("price"),
-                                                      vc.get("price_text", ""), parent_title)
+                    if all_sizes:
+                        dets = collect_all_sizes_by_chip_scan(d, vtag, name, vc.get("price"),
+                                                              vc.get("price_text", ""), parent_title)
+                    else:
+                        dets = collect_sizes_for_color(d, run_dir, vtag, name, vc.get("price"),
+                                                       vc.get("price_text", ""), parent_title,
+                                                       all_sizes=False)
                 except Exception as e:
                     print(f"  细分 {name} 采集失败: {e}")
-                    det = {"error": str(e), "sell_100_time": {"value": None, "unit": None, "method": "unavailable"},
-                           "price_history": [], "evidence": {}}
-                rank += 1
-                ev = det.get("evidence", {})
-                ev["series_popup_shot"] = vc.get("scan_shot") or popup.get("series_shot")
-                if vc.get("scan_shot"):
-                    ev["series_card"] = {k: vc.get(k) for k in ("name", "sales_label", "price", "row", "col", "name_y", "scan_drag")}
-                all_skus.append({
-                    "rank": rank,
-                    "parent_rank": parent_rank,
-                    "parent_title": parent_title,
-                    "parent_sales_label_raw": card.get("sales_label_raw"),
-                    "parent_sales_count": card.get("sales_count"),
-                    "gender": det.get("gender") or detect_gender(parent_title),
-                    "category": "apparel",
-                    "variant_series_entry": popup.get("entry_text"),
-                    "variant_rank_in_series": vi + 1,
-                    "variant_code": det.get("variant_code"),
-                    "variant_title": det.get("variant_title") or name,
-                    "color": det.get("color"),
-                    "size": det.get("size"),
-                    "available_sizes": det.get("available_sizes", []),
-                    "variant_sales_label_raw": "",
-                    "variant_sales_count": None,
-                    "variant_sales_note": SALES_NOTE,
-                    "size_selection_note": det.get("size_selection_note"),
-                    "current_price": det.get("current_price"),
-                    "avg_transaction_price": det.get("avg_transaction_price"),
-                    "lowest_ask_price": det.get("lowest_ask_price"),
-                    "last_deal_price": det.get("last_deal_price"),
-                    "release_price": det.get("release_price"),
-                    "want_count": det.get("want_count"),
-                    "sell_100_time": det.get("sell_100_time"),
-                    "timeline_explicit_100_note": det.get("timeline_explicit_100_note"),
-                    "timeline_tail": det.get("timeline_tail"),
-                    "timeline_samples": det.get("timeline_samples", []),
-                    "filter_applied": det.get("filter_applied"),
-                    "price_history": det.get("price_history", []),
-                    "price_history_source": det.get("price_history_source"),
-                    "chart_calibration": det.get("chart_calibration"),
-                    "overseas": {},
-                    "captured_at": now_iso(),
-                    "evidence": ev,
-                    "error": det.get("error"),
-                })
-                rec = all_skus[-1]
-                t100 = rec["sell_100_time"] or {}
-                print(f"  -> #{rank} {rec['variant_title']} | ¥{(rec['current_price'] or {}).get('value')} | "
-                      f"100件 {t100.get('value')}{t100.get('unit') or ''} ({t100.get('method')}) "
-                      f"| 走势 {len(rec['price_history'])} 点 | 筛选 {rec['filter_applied']}")
+                    dets = [{"error": str(e), "sell_100_time": {"value": None, "unit": None, "method": "unavailable"},
+                             "price_history": [], "evidence": {}}]
+                for det in dets:
+                    rank += 1
+                    ev = det.get("evidence", {})
+                    ev["series_popup_shot"] = vc.get("scan_shot") or popup.get("series_shot")
+                    if vc.get("scan_shot"):
+                        ev["series_card"] = {k: vc.get(k) for k in ("name", "sales_label", "price", "row", "col", "name_y", "scan_drag")}
+                    all_skus.append({
+                        "rank": rank,
+                        "parent_rank": parent_rank,
+                        "parent_title": parent_title,
+                        "parent_sales_label_raw": card.get("sales_label_raw"),
+                        "parent_sales_count": card.get("sales_count"),
+                        "gender": det.get("gender") or detect_gender(parent_title),
+                        "category": "apparel",
+                        "variant_series_entry": popup.get("entry_text"),
+                        "variant_rank_in_series": vi + 1,
+                        "size_rank_in_color": det.get("size_order_in_color"),
+                        "size_count_in_color": det.get("size_count_in_color"),
+                        "variant_code": det.get("variant_code"),
+                        "variant_title": det.get("variant_title") or name,
+                        "color": det.get("color"),
+                        "size": det.get("size"),
+                        "spec_color": det.get("spec_color"),
+                        "available_sizes": det.get("available_sizes", []),
+                        "variant_sales_label_raw": "",
+                        "variant_sales_count": None,
+                        "variant_sales_note": SALES_NOTE,
+                        "size_selection_note": det.get("size_selection_note"),
+                        "current_price": det.get("current_price"),
+                        "avg_transaction_price": det.get("avg_transaction_price"),
+                        "lowest_ask_price": det.get("lowest_ask_price"),
+                        "last_deal_price": det.get("last_deal_price"),
+                        "release_price": det.get("release_price"),
+                        "want_count": det.get("want_count"),
+                        "sell_100_time": det.get("sell_100_time"),
+                        "timeline_explicit_100_note": det.get("timeline_explicit_100_note"),
+                        "timeline_tail": det.get("timeline_tail"),
+                        "timeline_samples": det.get("timeline_samples", []),
+                        "filter_applied": det.get("filter_applied"),
+                        "price_history": det.get("price_history", []),
+                        "price_history_source": det.get("price_history_source"),
+                        "price_history_note": det.get("price_history_note"),
+                        "timeline_scope_note": det.get("timeline_scope_note"),
+                        "evidence_scope_warning": det.get("evidence_scope_warning"),
+                        "chart_calibration": det.get("chart_calibration"),
+                        "overseas": {},
+                        "captured_at": now_iso(),
+                        "evidence": ev,
+                        "error": det.get("error"),
+                    })
+                    rec = all_skus[-1]
+                    t100 = rec["sell_100_time"] or {}
+                    print(f"  -> #{rank} {rec['variant_title']} | ¥{(rec['current_price'] or {}).get('value')} | "
+                          f"100件 {t100.get('value')}{t100.get('unit') or ''} ({t100.get('method')}) "
+                          f"| 走势 {len(rec['price_history'])} 点 | 筛选 {rec['filter_applied']}", flush=True)
         except Exception as e:
             print(f"[apparel_collector] 商品 {parent_rank} 失败: {e}")
         # Return deterministically to the sorted brand result list; verify target card is present.
@@ -610,7 +1183,9 @@ def run_apparel_collection(brand: str, top: int = 10, variants_per_product: int 
             "granularity": "颜色/花样 × 尺码（服装细分 SKU）",
             "source_app": "得物 Mac 版 /Applications/DUApp.app (com.siwuai.duapp v6.7.1)",
             "method": "macOS GUI RPA（CGEvent + Apple Vision 中文 OCR + 价格曲线像素数字化）",
-            "ranking": f"得物品牌搜索「销量」排序前 {top} 个商品，每个取颜色销量前 {variants_per_product} 名，再取该颜色热卖尺码第 1 名",
+            "ranking": (f"得物品牌搜索「销量」排序前 {top} 个商品，每个取系列销量前 {variants_per_product} 个颜色/花样，"
+                        + ("逐个遍历该颜色全部尺码芯片（颜色×尺码每条独立采集）" if all_sizes
+                           else "每色仅取热卖尺码第 1 名")),
             "sell_100_definition": "「最近购买」按颜色×尺码筛选后，明确标注『仅展示最近100条购买记录』，第100条真实成交的相对时间",
             "no_fabrication_policy": "所有数值来自得物 App 真实界面；无法核实的字段保持 null/未获取",
             "run_dir": str(run_dir),

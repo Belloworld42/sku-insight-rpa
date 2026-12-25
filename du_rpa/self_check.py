@@ -270,7 +270,8 @@ def _retry_apparel(data_path: Path, brand: str, targets: list[dict[str, Any]],
                 det = collect_one_apparel_variant(d, run_dir, vtag,
                                                   vc.get("name") or t["variant_title"],
                                                   vc.get("price"), vc.get("price_text", ""),
-                                                  parent_title)
+                                                  parent_title,
+                                                  target_size=(by_rank[rank].get("size") or None))
                 changed = _merge_recovered(by_rank[rank], det)
                 audit.append({"rank": rank, "outcome": "patched" if changed else "no_new_field",
                               "fields": changed, "filter_applied": bool(det.get("filter_applied"))})

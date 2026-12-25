@@ -47,7 +47,9 @@ def main() -> None:
                     help="商品类目：cosmetics=美妆色号，apparel=服装颜色×尺码，auto=按品牌自动判断")
     ap.add_argument("--top", type=int, default=10, help="品牌销量榜前 N 个商品")
     ap.add_argument("--variants-per-product", type=int, default=10,
-                    help="每个商品取系列内销量前 K 个细分 SKU（默认 10）")
+                    help="每个商品取系列内销量前 K 个颜色/细分 SKU（默认 10；服装为每个颜色遍历全部尺码）")
+    ap.add_argument("--one-size", dest="all_sizes", action="store_false",
+                    help="服装仅取每个颜色的热卖尺码第 1 名（旧口径；默认全尺码）")
     ap.add_argument("--live-overseas", dest="live_overseas", action="store_true", default=True,
                     help="默认开启：对未在 verified_sources 中核验的日/韩/港专柜价执行实时联网检索")
     ap.add_argument("--no-live-overseas", dest="live_overseas", action="store_false",
@@ -86,7 +88,8 @@ def main() -> None:
     if not args.skip_rpa:
         if variant and category == "apparel":
             raw = run_apparel_collection(args.brand, top=args.top,
-                                         variants_per_product=args.variants_per_product)
+                                         variants_per_product=args.variants_per_product,
+                                         all_sizes=args.all_sizes)
         else:
             raw = (run_variant_collection(args.brand, top=args.top,
                                           variants_per_product=args.variants_per_product)
