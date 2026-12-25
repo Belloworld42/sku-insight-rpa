@@ -16,6 +16,7 @@
 - **Git 只管理代码，不管理运行产出的数据**：`data/` 整个目录（原始/收敛 JSON、CSV、海外核验来源、运行时品牌配置 `brands.json`、缩略图）、`runs/`（约 8.7GB GUI 截图与断点）、`index.html` 与 `*_variant_data_report.html`（可重建看板）、`__pycache__` 一律只留本地，不提交、不推送；默认品牌定义在 `du_rpa/dashboard.py` 的 `DEFAULT_BRANDS`。
 - 采集产物由 RPA 在本地生成，仓库克隆后运行采集即可重建；发现历史中误入库的数据文件时应从索引和 git 历史中清除。
 - 每次改动后运行基本校验：`python3 -m py_compile du_rpa/*.py run.py server.py`；若重建 HTML，抽取内嵌 `<script>` 用 `node --check` 校验；核对 JSON 与 CSV 条数一致、CSV 不含 `purchase_records_label_raw` 列。
+- **重写 git 历史前必须先备份本地 `data/`**：`git filter-branch` 等命令会重建工作树并可能误删被忽略的本地数据；执行前把 `data/` 完整复制到工作区外的备份目录，执行后逐项核对 `data/` 文件完好并必要时恢复。
 
 ## 2. 数据真实性红线（不可违反）
 
