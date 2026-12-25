@@ -278,12 +278,22 @@ def _pick_variant_in_filter(d: AppDriver, code: str | None, name: str, tag: str,
 def _digitize_chart(d: AppDriver, tag: str) -> dict[str, Any]:
     """Capture the variant-filtered 90-day price-trend chart and digitize it."""
     # 若弹层被滚到购买记录区，先把内容滑回顶部，否则趋势图不在可视区。
+    # 用短距离拖动并检查弹层存活：长距离下拉会把得物底部弹层直接拉关闭。
     for _ in range(5):
+        blob = " ".join(i.text for i in d.last_items)
         if any("得物价格趋势" in i.text for i in d.last_items):
             break
-        d.drag(1000, 700, 1000, 1450, steps=22)
-        time.sleep(0.4)
+        if not any(k in blob for k in ("最近购买", "购买记录", "仅展示最近100条",
+                                       "鉴别记录", "商家竞价")):
+            return {"chart_shot": str(d.last_shot) if d.last_shot else None,
+                    "points": [], "method": "sheet_dismissed", "calibration": {}}
+        d.drag(1000, 850, 1000, 1150, steps=14)
+        time.sleep(0.35)
         d.see(f"{tag}_chart_top", retries=1)
+    if not any(k in " ".join(i.text for i in d.last_items)
+               for k in ("得物价格趋势", "购买记录", "鉴别记录", "商家竞价")):
+        return {"chart_shot": str(d.last_shot) if d.last_shot else None,
+                "points": [], "method": "sheet_dismissed", "calibration": {}}
     # OCR 常把「最新 30天 90天 全部」合并成一个框，按左 1/4 会误点 30天；
     # 使用在 2048x1600 实机截图上校准过的 90天 标签中心坐标。
     _click_px(d, 1935, 583)
@@ -346,7 +356,12 @@ def _collect_filtered_timeline(d: AppDriver, tag: str, code: str | None,
         else:
             stall = 0
         prev_sig = sig
-        d.drag(1000, 1450, 1000, 650, steps=25)
+        if not any(k in blob for k in ("最近购买", "购买记录", "仅展示最近100条",
+                                       "鉴别记录", "商家竞价", "得物价格趋势")):
+            # A previous drag dismissed the bottom sheet; stop rather than
+            # scrolling the underlying product page into the image gallery.
+            break
+        d.drag(1000, 1400, 1000, 720, steps=22)
     time_item = last_visible_time(d.last_items)
     last = time_item or (all_rows[-1] if all_rows else None)
     samples = all_rows[-12:]
