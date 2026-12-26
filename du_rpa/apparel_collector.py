@@ -858,46 +858,11 @@ BUY_PRICE_RE = re.compile(r"^[~～]?[¥￥]\s*([0-9][0-9,]*(?:\.[0-9]+)?|--|－|
 def _parse_buy_panel_size_prices(items: list[OcrItem]) -> dict[str, float | None]:
     """Read the per-size price grid shown in the 立即购买 spec panel.
 
-    The grid shifts vertically when the color list is expanded, so anchor on the
-    '尺码' header rather than fixed y coordinates.
+    Delegates to the layout-aware parser supporting both inline hint + price
+    rows and separate size / aligned price rows.
     """
-    label = next((i for i in items if "尺码" in i.text and ("常穿码" in i.text or i.y > 900)), None)
-    y0 = label.y if label else 1076
-    lo, hi = y0 + 20, min(y0 + 540, 1470)
-    sizes = [it for it in items if it.conf >= 0.2 and lo <= it.y <= hi
-             and SIZE_TOKEN_RE.match(it.text.strip())]
-    if not sizes:
-        return {}
-    med_s = sorted(it.y for it in sizes)[len(sizes) // 2]
-    prices = []
-    for it in items:
-        if it.conf < 0.2 or not (lo <= it.y <= hi):
-            continue
-        if not (med_s - 20 <= it.y <= med_s + 140):
-            continue
-        m = BUY_PRICE_RE.match(it.text.strip())
-        if not m:
-            continue
-        raw = m.group(1)
-        if raw in ("--", "－", "—"):
-            val = None
-        else:
-            try:
-                val = float(raw.replace(",", ""))
-            except ValueError:
-                continue
-            if val < 50:
-                continue  # OCR misread such as '¥1I', do not treat as a real price
-        prices.append((it.center[0], val, it.text.strip()))
-    out: dict[str, float | None] = {}
-    for s in sizes:
-        sz = s.text.strip().upper()
-        sx = s.center[0]
-        near = [p for p in prices if abs(p[0] - sx) <= 145]
-        if near:
-            best = min(near, key=lambda p: abs(p[0] - sx))
-            out[sz] = best[1]
-    return out
+    from .recover_buy_panel_prices import parse_buy_panel_size_prices
+    return parse_buy_panel_size_prices(items)
 
 
 def _read_buy_panel_prices(d: AppDriver, tag: str, color_name: str) -> dict[str, Any]:
@@ -943,25 +908,27 @@ def _read_buy_panel_prices(d: AppDriver, tag: str, color_name: str) -> dict[str,
     out["selected_color"] = hit.text.strip()
     out["shot"] = str(d.last_shot)
     prices = _parse_buy_panel_size_prices(items)
-    if not prices:
-        # Zoom-OCR the size band when normal OCR misses small price labels.
-        from PIL import Image, ImageEnhance, ImageOps
-        from .core import run_core
-        label = next((i for i in items if "尺码" in i.text and ("常穿码" in i.text or i.y > 900)), None)
-        y0 = int(label.y) if label else 1076
-        box = (0, y0 + 30, 2048, min(y0 + 460, 1460))
-        im = Image.open(Path(d.last_shot)).convert("L")
-        crop = ImageOps.autocontrast(im.crop(box), cutoff=1)
-        crop = ImageEnhance.Contrast(crop).enhance(1.8).resize(
-            ((box[2] - box[0]) * 2, (box[3] - box[1]) * 2), Image.LANCZOS)
-        zpath = Path(d.last_shot).with_name(Path(d.last_shot).stem + "_sizepzoom.png")
-        crop.save(zpath)
-        res = run_core("ocr", str(zpath), timeout=120)
-        zitems = [OcrItem(str(i["text"]), float(i["conf"]),
-                          float(i["x"]) / 2, box[1] + float(i["y"]) / 2,
-                          float(i["w"]) / 2, float(i["h"]) / 2)
-                  for i in res.get("items", [])]
-        prices = _parse_buy_panel_size_prices(zitems)
+    # Always run a zoom-OCR pass on the size/price band: small ¥ labels are often
+    # garbled at 1x even when the rest of the panel reads cleanly.
+    from PIL import Image, ImageEnhance, ImageOps
+    from .core import run_core
+    label = next((i for i in items if "尺码" in i.text and ("常穿码" in i.text or i.y > 900)), None)
+    y0 = int(label.y) if label else 1076
+    box = (0, max(0, y0 - 40), 2048, min(y0 + 300, 1470))
+    im = Image.open(Path(d.last_shot)).convert("L")
+    crop = ImageOps.autocontrast(im.crop(box), cutoff=1)
+    crop = ImageEnhance.Contrast(crop).enhance(1.6).resize(
+        ((box[2] - box[0]) * 2, (box[3] - box[1]) * 2), Image.LANCZOS)
+    zpath = Path(d.last_shot).with_name(Path(d.last_shot).stem + "_sizepzoom.png")
+    crop.save(zpath)
+    res = run_core("ocr", str(zpath), timeout=120)
+    zitems = [OcrItem(str(i["text"]), float(i["conf"]),
+                      float(i["x"]) / 2, box[1] + float(i["y"]) / 2,
+                      float(i["w"]) / 2, float(i["h"]) / 2)
+              for i in res.get("items", [])]
+    for sz, val in _parse_buy_panel_size_prices(zitems).items():
+        if sz not in prices:
+            prices[sz] = val
     out["prices"] = prices
     _dismiss_buy_panel(d, tag)
     return out
