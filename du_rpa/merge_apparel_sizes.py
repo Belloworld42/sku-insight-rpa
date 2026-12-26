@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 from pathlib import Path
 from typing import Any
 
 from .assemble import assemble
+from .color_match import color_identity, parse_color
 from .core import DATA
 from .dashboard import build_dashboard
+from .size_norm import canon_size
 
 SIZE_ORDER = ("XXXS", "XXS", "XS", "S", "M", "L", "XL", "XXL", "XXXL", "OS")
 OLD_PRICE_WARNING = (
@@ -26,17 +27,18 @@ OLD_PRICE_WARNING = (
 
 def _color_key(rec: dict[str, Any]) -> str:
     title = rec.get("variant_title") or ""
-    m = re.search(r"/\s*([A-Za-z0-9]{2,8})\s*[-—]", title)
-    if m:
-        return m.group(1).upper()
+    _, code = parse_color(title)
+    if code:
+        return f"CODE:{code}"
     code = rec.get("variant_code")
     if code:
-        return str(code).upper()
-    return (rec.get("color") or title).strip().lower()[:2]
+        return f"CODE:{str(code).strip().upper()}"
+    # No /色号: require full Chinese name, never a 2-char prefix.
+    return color_identity(rec.get("color") or title)
 
 
 def _size_key(rec: dict[str, Any]) -> str:
-    return (rec.get("size") or "").strip().upper()
+    return canon_size(rec.get("size"))
 
 
 def _item_key(rec: dict[str, Any]) -> tuple[int, str, str]:

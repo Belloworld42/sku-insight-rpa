@@ -255,21 +255,20 @@ def repair_brand(brand: str, ranks: set[int] | None = None,
                             "shot": _rel(res["shot"]), "blob": res["blob"][:300],
                             "stats": res["stats"]})
                 _close_sheet(d)
-                # 命中细分筛选但详情当前价缺失时，按既有口径用趋势区真实成交/出价回填
+                # 命中细分筛选且细分缺货时，按 AGENTS.md 第 25 行仅用趋势区真实最低出价回填
                 if picked and not (s.get("current_price") or {}).get("value"):
                     st = res["stats"] or {}
-                    if st.get("lowest_ask_price") is not None:
-                        val, ptype, src = st["lowest_ask_price"], "lowest_ask", "趋势区最低出价（细分可能缺货）"
-                    elif st.get("last_deal_price") is not None:
-                        val, ptype, src = st["last_deal_price"], "last_deal", "趋势区最近成交价"
-                    elif st.get("avg_transaction_price") is not None:
-                        val, ptype, src = st["avg_transaction_price"], "avg_transaction", "趋势区成交均价"
-                    else:
-                        val = None
+                    val = st.get("lowest_ask_price")
                     if val is not None:
-                        s["current_price"] = {"value": val, "currency": "CNY", "price_type": ptype,
-                                              "source": f"得物 App「最近购买」筛选细分后{src}",
-                                              "captured_at": now_iso()}
+                        s["current_price"] = {
+                            "value": val, "currency": "CNY", "price_type": "lowest_ask",
+                            "source": (f"得物 App「最近购买」筛选细分后趋势区最低出价（¥{val:g}；"
+                                       "该细分显示 ¥--/缺货时的当前最低在卖报价，非细分成交价；"
+                                       "最近成交价与发售价分别保留）"),
+                            "captured_at": now_iso(),
+                        }
+                        s["price_scope_warning"] = True
+                        s["current_price_note"] = "最低出价 · 细分缺货（趋势区真实最低在卖报价，非细分卡片价）"
                         rec["price_patched"] = val
                 if not picked:
                     # 未命中细分筛选就不允许写入（并清除此前可能残留的混合口径走势）

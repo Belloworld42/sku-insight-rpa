@@ -24,28 +24,96 @@ from typing import Any
 from PIL import Image, ImageEnhance, ImageOps
 
 from .assemble import assemble
+from .color_match import color_matches, parse_color  # noqa: F401 (re-exported)
 from .core import DATA, OcrItem, ROOT, run_core
 from .dashboard import build_dashboard
-
-SIZE_AT_START = re.compile(
-    r"^(XXXS|XXS|XXXL|XXL|2XL|3XL|XS|XL|OS|S|M|L|F|FREE|均码|[123])(?=\s|$|[（(])",
-    re.I,
+from .size_norm import (  # noqa: F401 (SIZE_AT_START re-exported)
+    SIZE_AT_START, SIZE_LADDER, TAIL_SIZE, canon_size,
 )
+
 PRICE_ANY = re.compile(r"[~～]?[¥￥]\s*([0-9][0-9,]*(?:\.[0-9]+)?|--|－|—)")
 PRICE_HEAD = re.compile(r"^[~～]?[¥￥]\s*([0-9][0-9,]*(?:\.[0-9]+)?|--|－|—)")
 VARIANT_PREFIX = re.compile(r"^p(\d+)v(\d+)_")
-TAIL_SIZE = re.compile(
-    r"-(?:XXXS|XXS|XXXL|XXL|2XL|3XL|XS|XL|S|M|L|OS|均码)$", re.I
-)
 PRICE_SOURCE = "离线复核真实「立即购买」规格面板截图（逐尺码独立展示价）"
 
 
-def canon_size(sz: str) -> str:
-    u = sz.upper()
-    return {
-        "2XL": "XXL", "3XL": "XXXL", "均码": "OS", "F": "FREE",
-        "1": "L", "2": "XL", "3": "XXXL",
-    }.get(u, u)
+def _conf(it: dict[str, Any]) -> float:
+    try:
+        return float(it.get("conf", 0.5))
+    except (TypeError, ValueError):
+        return 0.5
+
+
+def _cell_width(anchors: list[dict[str, Any]]) -> float:
+    xs = sorted({round(a["x"], 1) for a in anchors})
+    gaps = [b - a for a, b in zip(xs, xs[1:]) if 40 <= b - a <= 600]
+    if not gaps:
+        return 220.0
+    gaps.sort()
+    return gaps[len(gaps) // 2]
+
+
+def _positional_anchors(
+    band: list[dict[str, Any]], anchors: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Attribute one garbled size token from its ordered row context, never by digit.
+
+    A short unrecognized token (e.g. OCR reading 'L' as '1') is accepted as a
+    size anchor only when:
+      - the same row has >=4 recognized anchors strictly ascending in SIZE_LADDER;
+      - the token sits between two adjacent anchors whose ladder indices differ
+        by exactly 2 (one unique missing slot, e.g. M ... XL => L);
+      - its x position is near the midpoint of that gap and consistent with the
+        row's cell pitch.
+    No digit-to-size mapping is ever used.
+    """
+    extra: list[dict[str, Any]] = []
+    rows: list[list[dict[str, Any]]] = []
+    for a in sorted(anchors, key=lambda z: z["y"]):
+        if rows and abs(a["y"] - rows[-1][0]["y"]) <= 8:
+            rows[-1].append(a)
+        else:
+            rows.append([a])
+    known = {a["size"] for a in anchors}
+    for row in rows:
+        row.sort(key=lambda z: z["x"])
+        if len(row) < 4 or any(a["size"] not in SIZE_LADDER for a in row):
+            continue
+        ladder = [SIZE_LADDER.index(a["size"]) for a in row]
+        if not all(x < y for x, y in zip(ladder, ladder[1:])):
+            continue
+        pitch = _cell_width(row)
+        if not (80 <= pitch <= 600):
+            continue
+        for it in band:
+            txt = it["text"].strip()
+            # Only a single-character token (shorter than any valid size label)
+            # is unambiguous OCR corruption; its character value is ignored.
+            if len(txt) != 1 or "¥" in txt or PRICE_ANY.search(txt) or SIZE_AT_START.match(txt):
+                continue
+            if not any(abs(it["y"] - a["y"]) <= 8 for a in row):
+                continue
+            for left, right in zip(row, row[1:]):
+                if not (left["x"] + 10 < it["x"] < right["x"] - 10):
+                    continue
+                il, ir = SIZE_LADDER.index(left["size"]), SIZE_LADDER.index(right["size"])
+                if ir - il != 2:
+                    continue
+                slot = SIZE_LADDER[il + 1]
+                if slot in known:
+                    continue
+                gap = right["x"] - left["x"]
+                if gap > 2.5 * pitch:
+                    continue
+                if abs((it["x"] - left["x"]) - (right["x"] - it["x"])) > 0.35 * gap:
+                    continue
+                extra.append({
+                    "x": it["x"], "y": it["y"], "w": it["w"], "text": txt,
+                    "size": slot, "item": it, "positional": True,
+                })
+                known.add(slot)
+                break
+    return extra
 
 
 def _ocr_dicts(items: list[OcrItem] | list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -61,14 +129,20 @@ def _ocr_dicts(items: list[OcrItem] | list[dict[str, Any]]) -> list[dict[str, An
     return out
 
 
-def parse_buy_panel_size_prices(items: list[OcrItem] | list[dict[str, Any]]) -> dict[str, float | None]:
-    """Parse per-size prices from both real 立即购买 spec panel layouts.
+def parse_buy_panel_size_prices_detailed(
+    items: list[OcrItem] | list[dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """Parse per-size prices with confidence and cell-boundary ownership checks.
 
     Layout A (T-shirts): size label with height/weight hint and its ¥ price on
     the same line (e.g. 'XS（身高158-170cm...）' + '¥387', or merged into one
     OCR item 'L（身高176-185cm...）¥375').
     Layout B (fleece / down): size label row followed ~50px below by an x-aligned
-    price row (e.g. 'XS','S','M','1','XL' then '¥1156','¥1040', ...).
+    price row (e.g. 'XS','S','M','XL' then '¥1156','¥1040', ...).
+
+    Every ¥ must be assigned to its own size cell: embedded ¥ is bounded by the
+    anchor's cell width, same-row prices require a left-anchor match, and aligned
+    price rows require a unique closest anchor. Ambiguous prices are dropped.
     """
     raw = _ocr_dicts(items)
     label = next(
@@ -77,17 +151,19 @@ def parse_buy_panel_size_prices(items: list[OcrItem] | list[dict[str, Any]]) -> 
     )
     y0 = label["y"] if label else 1076
     lo, hi = y0 + 15, min(y0 + 270, 1470)
-    band = [i for i in raw if i["conf"] >= 0.2 and lo <= i["y"] <= hi]
+    band = [i for i in raw if _conf(i) >= 0.2 and lo <= i["y"] <= hi]
     anchors: list[dict[str, Any]] = []
     for it in band:
         m = SIZE_AT_START.match(it["text"].strip())
         if m:
             anchors.append({
-                "x": it["x"], "y": it["y"], "text": it["text"],
+                "x": it["x"], "y": it["y"], "w": it["w"], "text": it["text"],
                 "size": canon_size(m.group(1)), "item": it,
             })
     if not anchors:
         return {}
+    anchors = anchors + _positional_anchors(band, anchors)
+    cell_w = _cell_width(anchors)
 
     prices: list[dict[str, Any]] = []
     for it in band:
@@ -98,40 +174,129 @@ def parse_buy_panel_size_prices(items: list[OcrItem] | list[dict[str, Any]]) -> 
             px = it["x"] + it["w"] * min(1.0, (m.start() + 1) / max(1, len(it["text"])))
             prices.append({
                 "x": px, "cx": it["x"] + it["w"] / 2, "y": it["y"],
-                "val": val, "item": it,
+                "val": val, "conf": _conf(it), "item": it,
             })
 
-    out: dict[str, float | None] = {}
-    # 1) price embedded in a size anchor item
+    out: dict[str, dict[str, Any]] = {}
+    # 1) price embedded in a size anchor item: must fall inside this cell only
     for a in anchors:
-        m = PRICE_ANY.search(a["text"])
-        if m:
+        t = a["text"]
+        hits = []
+        for m in PRICE_ANY.finditer(t):
             val = _price_value(m.group(1))
-            if val is not None or m.group(1) in ("--", "－", "—"):
-                out[a["size"]] = val
+            if val is None and m.group(1) not in ("--", "－", "—"):
+                continue
+            px = a["x"] + a["w"] * min(1.0, (m.start() + 1) / max(1, len(t)))
+            if a["x"] - 10 <= px <= a["x"] + max(a["w"] + 25, cell_w * 0.8, 70):
+                hits.append((px, val))
+        # More than one ¥ inside one cell means adjacent cells were merged by OCR.
+        if len(hits) == 1:
+            px, val = hits[0]
+            out.setdefault(a["size"], {
+                "value": val, "conf": _conf(a["item"]), "x": px, "y": a["y"],
+                "path": "embedded",
+            })
     anchor_items = {id(a["item"]) for a in anchors}
     for p in prices:
         if id(p["item"]) in anchor_items:
             continue
-        # 2) price on the same line as size anchors: assign by cell boundary
-        same_row = [a for a in anchors if abs(a["y"] - p["y"]) <= 28]
+        # 2) price on the same line as size anchors: bounded by cell boundary
+        same_row = sorted(
+            (a for a in anchors if abs(a["y"] - p["y"]) <= 28),
+            key=lambda z: z["x"],
+        )
         if same_row:
             cand = [a for a in same_row if a["x"] <= p["x"] + 25]
             if cand:
                 a = max(cand, key=lambda z: z["x"])
-                out.setdefault(a["size"], p["val"])
-                continue
-        # 3) separate aligned price row below size row
+                idx = same_row.index(a)
+                # True cell boundary: the next anchor on the same row.
+                right = (same_row[idx + 1]["x"] - 8 if idx + 1 < len(same_row)
+                         else a["x"] + max(cell_w, 120))
+                if a["x"] - 15 <= p["x"] <= right:
+                    out.setdefault(a["size"], {
+                        "value": p["val"], "conf": p["conf"], "x": p["x"],
+                        "y": p["y"], "path": "same_row",
+                    })
+            continue
+        # 3) separate aligned price row below size row: require unique nearest cell
         cands = []
         for a in anchors:
             dx = abs((a["x"] + 30) - p["cx"])
             dy = abs(a["y"] - p["y"])
-            if dx <= 145 and dy <= 110:
-                cands.append((dx + dy * 0.4, a))
+            if dx <= min(180, cell_w * 0.75) and dy <= 110:
+                cands.append((dx + dy * 0.4, dx, a))
         if cands:
-            _, a = min(cands, key=lambda t: t[0])
-            out.setdefault(a["size"], p["val"])
+            cands.sort(key=lambda t: t[0])
+            if len(cands) == 1 or cands[1][1] - cands[0][1] >= 12:
+                _, _, a = cands[0]
+                out.setdefault(a["size"], {
+                    "value": p["val"], "conf": p["conf"], "x": p["cx"],
+                    "y": p["y"], "path": "aligned_row",
+                })
     return out
+
+
+def parse_buy_panel_size_prices(items: list[OcrItem] | list[dict[str, Any]]) -> dict[str, float | None]:
+    """Backward-compatible wrapper returning size -> price."""
+    return {sz: d["value"] for sz, d in parse_buy_panel_size_prices_detailed(items).items()}
+
+
+def merge_price_passes(
+    primary: dict[str, dict[str, Any]],
+    zoom: dict[str, dict[str, Any]],
+    top_hint: float | None = None,
+) -> tuple[dict[str, float | None], list[dict[str, Any]]]:
+    """Merge 1x and 2x OCR passes with confidence arbitration.
+
+    An explicit ¥--/-- (out of stock) on either pass wins and forces None; it is
+    never overwritten by a numeric value from the other pass. When both passes
+    are numeric and disagree, prefer the higher-confidence pass (subject to the
+    panel plausibility band), keeping 1x on ties.
+    """
+    merged: dict[str, float | None] = {}
+    arb: list[dict[str, Any]] = []
+    vals = [d["value"] for src in (primary, zoom) for d in src.values()
+            if d.get("value") is not None]
+    if top_hint is not None:
+        vals.append(top_hint)
+    med = sorted(vals)[len(vals) // 2] if vals else None
+    for sz in sorted(set(primary) | set(zoom)):
+        a, b = primary.get(sz), zoom.get(sz)
+        va = a.get("value") if a else None
+        vb = b.get("value") if b else None
+        ca = float(a.get("conf", 0.5)) if a else 0.0
+        cb = float(b.get("conf", 0.5)) if b else 0.0
+        if a is None:
+            merged[sz] = vb
+        elif b is None:
+            merged[sz] = va
+        elif va is None or vb is None:
+            # 任一方明确识别到 ¥--（缺货）时，结果必须为 None，不得被数值覆盖。
+            merged[sz] = None
+            if va != vb:
+                arb.append({"size": sz, "primary": va, "zoom": vb,
+                            "chosen": None, "reason": "oos_wins"})
+        elif va == vb or abs(va - vb) <= 1:
+            merged[sz] = vb if cb > ca else va
+        else:
+            plausible = med is not None and med * 0.25 <= vb <= med * 4.0
+            if cb > ca and plausible:
+                chosen, reason = vb, "zoom_higher_confidence"
+            elif ca > cb:
+                chosen, reason = va, "primary_higher_confidence"
+            else:
+                chosen, reason = va, "equal_conflict_keep_primary"
+            merged[sz] = chosen
+            arb.append({"size": sz, "primary": va, "primary_conf": ca,
+                        "zoom": vb, "zoom_conf": cb, "chosen": chosen,
+                        "reason": reason})
+    return merged, arb
+
+
+def _top_hint_value(text: str | None) -> float | None:
+    m = PRICE_ANY.search(text or "")
+    return _price_value(m.group(1)) if m else None
 
 
 def _price_value(raw: str) -> float | None:
@@ -146,11 +311,13 @@ def _price_value(raw: str) -> float | None:
     return v
 
 
-def ocr_buy_panel_shot(path: Path) -> tuple[dict[str, float | None], str | None]:
+def ocr_buy_panel_shot(
+    path: Path, audit: dict[str, Any] | None = None,
+) -> tuple[dict[str, float | None], str | None]:
     """OCR a saved spec panel screenshot, with zoom pass for small price text."""
     res = run_core("ocr", str(path), timeout=120)
     items = res.get("items", [])
-    prices = parse_buy_panel_size_prices(items)
+    prices_det = parse_buy_panel_size_prices_detailed(items)
     label = next(
         (i for i in items if "尺码" in i["text"] and ("常穿码" in i["text"] or i["y"] > 900)),
         None,
@@ -173,15 +340,16 @@ def ocr_buy_panel_shot(path: Path) -> tuple[dict[str, float | None], str | None]
         }
         for i in zres.get("items", [])
     ]
-    zprices = parse_buy_panel_size_prices(zitems)
-    for sz, val in zprices.items():
-        if sz not in prices:
-            prices[sz] = val
+    zprices_det = parse_buy_panel_size_prices_detailed(zitems)
     # top banner shows the selected SKU price; useful only as a sanity hint
     top_hint = next(
         (i["text"] for i in items if 240 <= i["y"] <= 330 and "¥" in i["text"]),
         None,
     )
+    prices, arb = merge_price_passes(prices_det, zprices_det,
+                                     top_hint=_top_hint_value(top_hint))
+    if audit is not None:
+        audit["arbitration"] = arb
     return prices, top_hint
 
 
@@ -201,29 +369,6 @@ def parse_log_color_map(log_path: Path) -> dict[tuple[int, int], str]:
                 label = re.sub(r"\([^)]*\)\s*$", "", part).strip()
                 out[(parent, idx)] = label
     return out
-
-
-def color_matches(a: str, b: str) -> bool:
-    """Strict color match: never conflate distinct codes such as BLK vs Black."""
-    def norm(s: str) -> str:
-        return re.sub(r"\s+", "", (s or "")).upper()
-    na, nb = norm(a), norm(b)
-    if not na or not nb:
-        return False
-    if na == nb:
-        return True
-    ca = re.search(r"/([A-Z]{2,8})", na)
-    cb = re.search(r"/([A-Z]{2,8})", nb)
-    if ca and cb:
-        return ca.group(1) == cb.group(1)
-    if ca or cb:
-        # One side has an explicit code: only exact Chinese name is acceptable.
-        cn_a = re.match(r"^([\u4e00-\u9fff]{2,6})", na)
-        cn_b = re.match(r"^([\u4e00-\u9fff]{2,6})", nb)
-        return bool(cn_a and cn_b and cn_a.group(1) == cn_b.group(1))
-    cn_a = re.match(r"^([\u4e00-\u9fff]{2,6})", na)
-    cn_b = re.match(r"^([\u4e00-\u9fff]{2,6})", nb)
-    return bool(cn_a and cn_b and cn_a.group(1) == cn_b.group(1))
 
 
 def _color_of_row(r: dict[str, Any]) -> str:
@@ -269,8 +414,13 @@ def offline_recover(
         raise RuntimeError("未从证据截图与日志建立颜色映射")
 
     by_shot: dict[tuple[int, str], tuple[str, dict[str, float | None]]] = {}
+    arbitrations: list[dict[str, Any]] = []
     for shot, (parent, col) in shot_meta.items():
-        prices, _ = ocr_buy_panel_shot(Path(shot))
+        shot_audit: dict[str, Any] = {}
+        prices, _ = ocr_buy_panel_shot(Path(shot), audit=shot_audit)
+        if shot_audit.get("arbitration"):
+            arbitrations.append({"shot": Path(shot).name,
+                                 "color": col, "arbitration": shot_audit["arbitration"]})
         if prices:
             by_shot[(parent, col)] = (shot, prices)
 
@@ -281,7 +431,8 @@ def offline_recover(
             continue
         pr = int(r.get("parent_rank") or 0)
         col = _color_of_row(r)
-        size = (r.get("size") or "").upper()
+        size_label = (r.get("size") or "").strip()
+        size = canon_size(size_label)
         for (sp, sc), (shot, prices) in by_shot.items():
             if sp != pr or not color_matches(col, sc):
                 continue
@@ -291,7 +442,7 @@ def offline_recover(
             r["current_price"] = {
                 "value": val,
                 "currency": "CNY",
-                "source": f"{PRICE_SOURCE} · 颜色『{sc}』尺码 {size}",
+                "source": f"{PRICE_SOURCE} · 颜色『{sc}』尺码 {size_label or size}",
                 "captured_at": datetime.now().astimezone().isoformat(timespec="seconds"),
             }
             r.pop("current_price_note", None)
@@ -301,7 +452,7 @@ def offline_recover(
                 ev["buy_panel_shot"] = shot
             filled += 1
             details.append({"rank": r.get("rank"), "parent": pr, "color": col,
-                            "size": size, "value": val, "shot": Path(shot).name})
+                            "size": size_label or size, "value": val, "shot": Path(shot).name})
             break
 
     audit_path = ROOT / "runs/pat_price_recovery_audit_20261226.json"
@@ -310,6 +461,7 @@ def offline_recover(
         "shots": len(shot_meta),
         "parsed_shots": len(by_shot),
         "filled": filled,
+        "arbitrations": arbitrations,
         "details": details,
     }
     audit_path.write_text(json.dumps(audit, ensure_ascii=False, indent=2), encoding="utf-8")

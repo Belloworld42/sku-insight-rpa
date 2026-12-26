@@ -21,17 +21,13 @@ from .assemble import assemble
 from .collector import _back, parse_cards, search_brand
 from .core import AppDriver, DATA, ROOT
 from .dashboard import build_dashboard
-from .recover_buy_panel_prices import canon_size, color_matches, offline_recover
-
-SIZE_EQUIV = {"3XL": "XXXL", "2XL": "XXL", "XXS": "XXS", "均码": "OS"}
-TAIL_SIZE = re.compile(
-    r"-(XXXS|XXS|XXXL|XXL|2XL|3XL|XS|XL|S|M|L|OS|均码|\.\.)$", re.I
-)
+from .color_match import color_matches
+from .recover_buy_panel_prices import offline_recover
+from .size_norm import TAIL_SIZE_GROUP as TAIL_SIZE, canon_size
 
 
 def _norm_size(sz: str | None) -> str:
-    u = (sz or "").strip().upper()
-    return SIZE_EQUIV.get(u, canon_size(u) if u else "")
+    return canon_size(sz)
 
 
 def _color_of_row(r: dict[str, Any]) -> str:

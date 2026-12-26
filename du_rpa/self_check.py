@@ -93,11 +93,14 @@ def _resolve(path_str: str | None) -> Path | None:
 def offline_recover(data: dict[str, Any], zoom_trend: bool = False) -> dict[str, Any]:
     """Fill empty fields from already-saved real screenshots; no GUI interaction.
 
-    * current_price: re-OCR the saved sheet/chart shot with `extract_trend_prices`
-      and use the real 最低出价 / 最近成交价 / 成交均价 under the existing policy.
+    * current_price: AGENTS.md §2 / line 25 — only for SKUs with `filter_applied`
+      and a real 趋势区最低出价 (shortage ¥--), set `price_type="lowest_ask"` and
+      `price_scope_warning=True` so the UI labels 「最低出价 · 细分缺货」. Never use
+      last_deal / avg_transaction as current_price, and leave 「未获取」 when the
+      lowest ask itself is ¥--. 最近成交价 / 发售价 remain in their own fields.
     * price_history: optionally re-digitize with zoomed y-axis OCR, only when a
-      saved chart shot exists, the note does not mark it unrecoverable, and the
-      calibration passes strict range/span checks.
+      saved chart shot exists, `filter_applied` is true, the note does not mark it
+      unrecoverable, and the calibration passes strict range/span checks.
     """
     from .core import extract_trend_prices
     from datetime import date
@@ -122,26 +125,28 @@ def offline_recover(data: dict[str, Any], zoom_trend: bool = False) -> dict[str,
             res = run_core("ocr", str(shot), timeout=120)
             items = [OcrItem(i["text"], float(i["conf"]), float(i["x"]),
                              float(i["y"]), float(i["w"]), float(i["h"])) for i in res.get("items", [])]
+            filter_ok = bool(s.get("filter_applied"))
             stats = extract_trend_prices(" ".join(i.text for i in items))
-            for k in ("avg_transaction_price", "last_deal_price", "lowest_ask_price",
-                      "release_price", "want_count"):
-                if stats.get(k) is not None and s.get(k) is None:
-                    s[k] = stats[k]
-            if not _has_price(s):
-                if stats.get("lowest_ask_price") is not None:
-                    val, ptype, src = stats["lowest_ask_price"], "lowest_ask", "趋势区最低出价（细分可能缺货）"
-                elif stats.get("last_deal_price") is not None:
-                    val, ptype, src = stats["last_deal_price"], "last_deal", "趋势区最近成交价"
-                elif stats.get("avg_transaction_price") is not None:
-                    val, ptype, src = stats["avg_transaction_price"], "avg_transaction", "趋势区成交均价"
-                else:
-                    val = None
-                if val is not None:
-                    s["current_price"] = {"value": val, "currency": "CNY", "price_type": ptype,
-                                          "source": f"得物 App 已存真实截图：{src}",
-                                          "captured_at": now_iso()}
-                    patched_price.append(int(s["rank"]))
-            if zoom_trend and not _has_trend(s) and not no_line:
+            if filter_ok:
+                for k in ("avg_transaction_price", "last_deal_price", "lowest_ask_price",
+                          "release_price", "want_count"):
+                    if stats.get(k) is not None and s.get(k) is None:
+                        s[k] = stats[k]
+            # 最低出价回填硬门禁：仅命中细分筛选且确实缺货的条目，且最低出价非 ¥--。
+            if (filter_ok and not _has_price(s)
+                    and stats.get("lowest_ask_price") is not None):
+                val = stats["lowest_ask_price"]
+                s["current_price"] = {
+                    "value": val, "currency": "CNY", "price_type": "lowest_ask",
+                    "source": (f"得物 App 已存真实截图：趋势区最低出价（¥{val:g}；"
+                               "命中细分筛选但该细分显示 ¥--/缺货，按 AGENTS.md 第 25 行约定回填，"
+                               "非该细分成交价；最近成交价与发售价分别保留）"),
+                    "captured_at": now_iso(),
+                }
+                s["price_scope_warning"] = True
+                s["current_price_note"] = "最低出价 · 细分缺货（趋势区真实最低在卖报价，非细分卡片价）"
+                patched_price.append(int(s["rank"]))
+            if zoom_trend and filter_ok and not _has_trend(s) and not no_line:
                 # Zoom-OCR the y-axis band to recover faint ticks, then digitize.
                 im = Image.open(shot)
                 scale = im.width / 2048.0
@@ -185,8 +190,14 @@ def _merge_recovered(target: dict[str, Any], fresh: dict[str, Any]) -> list[str]
     """Merge only missing real fields from a re-collected variant record."""
     changed: list[str] = []
     if not _has_price(target) and _has_price(fresh):
-        target["current_price"] = fresh["current_price"]
-        changed.append("current_price")
+        cp = fresh["current_price"]
+        # 最低出价回填必须来自命中细分筛选的真实趋势区。
+        if cp.get("price_type") != "lowest_ask" or fresh.get("filter_applied"):
+            target["current_price"] = cp
+            if cp.get("price_type") == "lowest_ask":
+                target["price_scope_warning"] = True
+                target["current_price_note"] = "最低出价 · 细分缺货（趋势区真实最低在卖报价，非细分卡片价）"
+            changed.append("current_price")
     for k in ("avg_transaction_price", "last_deal_price", "lowest_ask_price",
               "release_price", "want_count"):
         if target.get(k) is None and fresh.get(k) is not None:
@@ -290,7 +301,8 @@ def sync_fields_to_raw(raw_path: Path, data_path: Path) -> int:
     raw = json.loads(raw_path.read_text(encoding="utf-8"))
     data = json.loads(data_path.read_text(encoding="utf-8"))
     by_rank = {int(s["rank"]): s for s in raw.get("skus", [])}
-    keys = ("current_price", "price_history", "price_history_source", "price_history_note",
+    keys = ("current_price", "price_type", "price_scope_warning", "current_price_note",
+            "price_history", "price_history_source", "price_history_note",
             "chart_calibration", "avg_transaction_price", "last_deal_price",
             "lowest_ask_price", "release_price", "want_count")
     changed = 0

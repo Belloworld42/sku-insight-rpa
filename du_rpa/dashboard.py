@@ -423,7 +423,7 @@ function openDetail(rank){
         <div class="kv"><span>细分销量（系列弹窗色号卡片）</span><span>${s.variant_sales_label_raw?esc(s.variant_sales_label_raw)+' · 系列内销量排序 #'+esc(s.variant_rank_in_series||1):'App 未展示细分销量数值 · 系列销量排序 #'+esc(s.variant_rank_in_series||1)}</span></div>
         ${s.variant_sales_note?`<div class="kv"><span>销量口径说明</span><span style="max-width:60%;text-align:right;color:#6b7688">${esc(s.variant_sales_note)}</span></div>`:''}
         ${s.size_selection_note?`<div class="kv"><span>尺码选定依据</span><span style="max-width:60%;text-align:right;color:#6b7688">${esc(s.size_selection_note)}</span></div>`:''}
-        <div class="kv"><span>${p&&p.price_type==='lowest_ask'?'当前价格（趋势区最低出价）':'当前价格（细分卡片价）'}</span><span>${p?`<b class="price num">${cur(p.currency)}${fmt(p.value)}</b>`:'未获取'} ${p?esc(p.size||''):''}</span></div>
+        <div class="kv"><span>${p&&p.price_type==='lowest_ask'?'当前价格（最低出价 · 细分缺货）':'当前价格（细分卡片价）'}</span><span>${p?`<b class="price num">${cur(p.currency)}${fmt(p.value)}</b>`:'未获取'} ${p?esc(p.size||''):''}</span></div>
         ${p&&p.source?`<div class="kv"><span>当前价格来源</span><span style="max-width:64%;text-align:right;font-size:11px;color:#6b7688">${esc(p.source)}</span></div>`:''}
         <div class="kv"><span>最近成交价 / 发售价</span><span>${s.last_deal_price!=null?'¥'+fmt(s.last_deal_price):'—'} / ${s.release_price!=null?'¥'+fmt(s.release_price):'—'}</span></div>
         <div class="kv"><span>细分筛选生效</span><span>${s.filter_applied?'<span class="pill ok">已按该细分筛选</span>':'<span class="pill warn">未确认筛选</span>'}</span></div>
@@ -463,7 +463,7 @@ document.getElementById('export').onclick=()=>{
   for(const s of filtered()){
     const t=s.sell_100_time||{},p=priceObj(s)||{},o=s.overseas||{};
     const flat=[s.rank,s.parent_rank,s.parent_title,s.variant_title,s.gender,s.size,s.variant_sales_label_raw,
-      `${t.value??''} ${t.unit??''}`,p.value??'',(s.price_history||[]).map(x=>`${x.date}:${x.price}`).join(' | '),
+      `${t.value??''} ${t.unit??''}`,`${p.value??''}${p.price_type==='lowest_ask'?'（最低出价 · 细分缺货）':''}`,(s.price_history||[]).map(x=>`${x.date}:${x.price}`).join(' | '),
       ['JP','KR','HK'].map(k=>`${k}=${o[k]?.price??''}(${o[k]?.url??''})`).join(' | '),s.captured_at];
     rows.push(flat.map(v=>`"${String(v==null?'':v).replace(/"/g,'""')}"`).join(','));
   }

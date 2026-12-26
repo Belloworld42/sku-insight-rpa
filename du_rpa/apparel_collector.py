@@ -29,8 +29,12 @@ from pathlib import Path
 from typing import Any
 
 from .collector import _back, _click_px, _close_sheet, open_card, parse_cards, search_brand
+from .color_match import color_identity, color_matches
 from .core import AppDriver, OcrItem, RUNS, now_iso, extract_trend_prices
 from .sales_velocity import read_rows
+from .size_norm import (  # noqa: F401 (SIZE_TOKEN_RE re-exported)
+    SIZE_SUFFIX_RE, SIZE_TOKEN_RE, canon_size, size_variants,
+)
 from .variant_collector import (
     PRICE_RE, _collect_filtered_timeline, _digitize_chart, _open_series_popup,
     _texts, read_detail_price,
@@ -202,7 +206,7 @@ def _click_apparel_color_card(d: AppDriver, card: dict[str, Any], tag: str) -> N
 ALPHA_SIZE_ORDER = ("XS", "S", "M", "L", "XL", "XXL", "XXXL")
 
 
-def _hot_size_by_records(d: AppDriver, color_key: str, tag: str) -> tuple[str | None, dict[str, int]]:
+def _hot_size_by_records(d: AppDriver, color_name: str, tag: str) -> tuple[str | None, dict[str, int]]:
     """Find the hottest size by counting real purchases in the first 100 records.
 
     Some apparel items (e.g. 复古Logo长袖T恤) show size chips in alphabetical
@@ -236,11 +240,11 @@ def _hot_size_by_records(d: AppDriver, color_key: str, tag: str) -> tuple[str | 
     counts: dict[str, int] = {}
     for r in all_rows:
         v = (r.get("variant") or "").strip()
-        if color_key and color_key.lower() not in v.lower():
+        if color_name and not color_matches(v, color_name):
             continue
-        m = re.search(r"(XXXL|XXL|XL|XS|L|M|S)\s*$", v, re.I)
+        m = SIZE_SUFFIX_RE.search(v)
         if m:
-            sz = m.group(1).upper()
+            sz = canon_size(m.group(1))
             counts[sz] = counts.get(sz, 0) + 1
     best = max(counts, key=counts.get) if counts else None
     return best, counts
@@ -309,14 +313,8 @@ def _ensure_sheet_open(d: AppDriver, tag: str) -> bool:
 
 
 def _chip_belongs_to_color(chip_color: str, color_name: str) -> bool:
-    """Match a '颜色/色号' chip to a series color card by Chinese prefix or code."""
-    parts = re.split(r"[/（(]", color_name.lower())
-    cn = parts[0].strip()
-    code = parts[1].strip() if len(parts) > 1 else ""
-    cc = chip_color.lower()
-    if code and re.search(rf"(?:^|[^a-z0-9]){re.escape(code)}(?:$|[^a-z0-9])", cc):
-        return True
-    return bool(cn) and cn[:2] in cc
+    """Strict '颜色/色号' chip match shared with offline recovery and merges."""
+    return color_matches(chip_color, color_name)
 
 
 def _pick_color_and_size(d: AppDriver, color_name: str, tag: str,
@@ -346,15 +344,13 @@ def _pick_color_and_size(d: AppDriver, color_name: str, tag: str,
         out["error"] = "未打开服装选择规格面板"
         return out
     color_key = re.sub(r"^.*?[:：]", "", re.sub(r"/.*$", "", color_name)).strip()
-    code_m = re.search(r"/([A-Za-z0-9]{2,6})", color_name)
-    code = code_m.group(1) if code_m else ""
     matches = []
     for it in panel:
         if it.conf >= 0.2 and 780 <= it.y <= 1400:
             t = it.text.strip()
             if "¥" in t or len(t) > 45:
                 continue
-            if (color_key and color_key in t) or (code and code in t) or (color_key and t.startswith(color_key[:2]) and len(color_key) >= 2):
+            if color_matches(t, color_name):
                 matches.append(it)
     if not matches:
         out["error"] = f"选择规格面板未找到颜色『{color_name}』"
@@ -387,8 +383,7 @@ def _pick_color_and_size(d: AppDriver, color_name: str, tag: str,
     is_alpha = (len(same_color) >= 5 and len(alpha_idx) >= 5
                 and alpha_idx == sorted(alpha_idx))
     if is_alpha:
-        color_key = re.sub(r"/.*$", "", color_name).strip()
-        hot_size, counts = _hot_size_by_records(d, color_key, tag)
+        hot_size, counts = _hot_size_by_records(d, color_name, tag)
         print(f"  [size-rank] {color_name} chips 按字母序，按真实成交统计: {counts} -> {hot_size}", flush=True)
         out["size_selection_note"] = (
             f"该商品购买记录 chips 按尺码字母序展示，按最近100条真实成交统计 "
@@ -452,21 +447,26 @@ def _scroll_sheet_top(d: AppDriver, tag: str) -> list[dict[str, str]]:
     return _sheet_chips(d.last_items)
 
 
+def _size_in_text(size: str, text: str) -> bool:
+    """Check canonical size (including 2XL/3XL aliases) at the end of a variant text."""
+    toks = size_variants(size)
+    if not toks:
+        return False
+    pat = "|".join(re.escape(t) for t in toks)
+    return bool(re.search(rf"(?:^|[^A-Z0-9])(?:{pat})(?:$|[^A-Z0-9])", text.upper()))
+
+
 def _samples_match_chip(samples: list[dict[str, Any]], chip: dict[str, str]) -> bool:
     """Reject mixed-scope ('全部') data: purchase rows must match the clicked chip."""
     if not samples:
         return False
-    size = (chip.get("size") or "").upper()
-    color = (chip.get("color") or "").lower()
-    parts = re.split(r"[/（(]", color)
-    color_key = parts[0].strip()[:2]
-    color_code = parts[1].strip() if len(parts) > 1 else ""
+    size = canon_size(chip.get("size"))
+    color = chip.get("color") or ""
     hits = 0
     for r in samples:
-        v = (r.get("variant") or "").lower()
-        size_ok = (bool(re.search(rf"(?:^|[^a-z0-9]){re.escape(size.lower())}(?:$|[^a-z0-9])", v))
-                   if size and size != "OS" else ("os" in v))
-        color_ok = (not color_key) or (color_key in v) or (bool(color_code) and color_code in v)
+        v = (r.get("variant") or "").strip()
+        size_ok = _size_in_text(size, v)
+        color_ok = (not color) or color_matches(v, color)
         if size_ok and color_ok:
             hits += 1
     return hits >= max(1, int(len(samples) * 0.75))
@@ -490,23 +490,19 @@ def _zoom_variant_texts(shot_path: str | None) -> list[str]:
     crop.save(zpath)
     res = run_core("ocr", str(zpath), timeout=120)
     return [str(i["text"]).strip() for i in res.get("items", [])
-            if float(i.get("conf", 0)) >= 0.25 and re.search(r"(XL|XXL|XS|OS|L|M|S)\s*$", str(i["text"]).strip(), re.I)]
+            if float(i.get("conf", 0)) >= 0.25 and SIZE_SUFFIX_RE.search(str(i["text"]).strip())]
 
 
 def _texts_match_chip(texts: list[str], chip: dict[str, str]) -> bool:
     """Verify zoomed purchase-row variant texts all belong to the clicked color×size chip."""
     if not texts:
         return False
-    size = (chip.get("size") or "").upper()
-    parts = re.split(r"[/（(]", (chip.get("color") or "").lower())
-    color_key = parts[0].strip()[:2]
-    color_code = parts[1].strip() if len(parts) > 1 else ""
+    size = canon_size(chip.get("size"))
+    color = chip.get("color") or ""
     hits = 0
     for v in texts:
-        v = v.lower()
-        size_ok = (bool(re.search(rf"(?:^|[^a-z0-9]){re.escape(size.lower())}(?:$|[^a-z0-9])", v))
-                   if size and size != "OS" else ("os" in v))
-        color_ok = (not color_key) or (color_key in v) or (bool(color_code) and color_code in v)
+        size_ok = _size_in_text(size, v)
+        color_ok = (not color) or color_matches(v, color)
         if size_ok and color_ok:
             hits += 1
     return hits >= max(1, int(len(texts) * 0.75))
@@ -515,9 +511,9 @@ def _texts_match_chip(texts: list[str], chip: dict[str, str]) -> bool:
 def _infer_size_from_texts(texts: list[str]) -> str | None:
     counts: dict[str, int] = {}
     for v in texts:
-        m = re.search(r"(XXXL|XXL|XL|XS|OS|L|M|S)\s*$", v.strip(), re.I)
+        m = SIZE_SUFFIX_RE.search(v.strip())
         if m:
-            sz = m.group(1).upper()
+            sz = canon_size(m.group(1))
             counts[sz] = counts.get(sz, 0) + 1
     return max(counts, key=counts.get) if counts else None
 
@@ -527,9 +523,9 @@ def _infer_size_from_samples(samples: list[dict[str, Any]]) -> str | None:
     counts: dict[str, int] = {}
     for r in samples:
         v = (r.get("variant") or "").strip()
-        m = re.search(r"(XXXL|XXL|XL|XS|OS|L|M|S)\s*$", v, re.I)
+        m = SIZE_SUFFIX_RE.search(v)
         if m:
-            sz = m.group(1).upper()
+            sz = canon_size(m.group(1))
             counts[sz] = counts.get(sz, 0) + 1
     return max(counts, key=counts.get) if counts else None
 
@@ -715,8 +711,8 @@ def collect_sizes_for_color(d: AppDriver, run_dir: Path, tag: str,
     chips = picked.get("chips") or []
     if picked.get("direct_chips"):
         # Narrow '款式' popup (color-OS): each series card maps to exactly one chip.
-        want = re.split(r"[-/\s]", color_name)[0].strip().lower()
-        matched = [c for c in picked["direct_chips"] if c["color"].lower().startswith(want[:2])]
+        matched = [c for c in picked["direct_chips"]
+                   if color_matches(c["color"], color_name)]
         chips = matched[:1] or picked["direct_chips"][:1]
     if not chips and picked.get("chip"):
         chips = [{"x": 0.0, "cx": 0.0, "cy": 482, "text": picked["chip"],
@@ -754,9 +750,8 @@ def collect_sizes_for_color(d: AppDriver, run_dir: Path, tag: str,
 
 
 def _chip_key(chip: dict[str, str]) -> tuple[str, str]:
-    """Stable identity for a color×size chip across OCR passes."""
-    color = re.split(r"[/（(]", (chip.get("color") or "").lower())[0].strip()[:2]
-    return (color, (chip.get("size") or "").upper())
+    """Stable identity for a color×size chip across OCR passes (strict color code)."""
+    return (color_identity(chip.get("color")), canon_size(chip.get("size")))
 
 
 def _enumerate_chips(d: AppDriver, tag: str, max_swipes: int = 30) -> tuple[list[dict[str, str]], list[list[dict[str, str]]]]:
@@ -851,7 +846,6 @@ def _find_next_color_chip(d: AppDriver, tag: str, color_name: str,
     return None
 
 
-SIZE_TOKEN_RE = re.compile(r"^(?:XS|XXS|S|M|L|XL|XXL|XXXL|OS|均码|F|FREE|[0-9]{2,3})$", re.I)
 BUY_PRICE_RE = re.compile(r"^[~～]?[¥￥]\s*([0-9][0-9,]*(?:\.[0-9]+)?|--|－|—)")
 
 
@@ -887,7 +881,7 @@ def _read_buy_panel_prices(d: AppDriver, tag: str, color_name: str) -> dict[str,
         items = d.see(f"{tag}_bp_self", retries=2)
     def _find_color(itms: list[OcrItem]) -> OcrItem | None:
         cands = [i for i in itms if i.conf >= 0.2 and 550 <= i.y <= 1100
-                 and _chip_belongs_to_color(i.text, color_name)
+                 and color_matches(i.text, color_name)
                  and len(i.text.strip()) <= 45]
         cands.sort(key=lambda i: (0 if color_name in i.text else 1, i.y))
         return cands[0] if cands else None
@@ -907,7 +901,10 @@ def _read_buy_panel_prices(d: AppDriver, tag: str, color_name: str) -> dict[str,
     items = d.see(f"{tag}_bp_color", retries=2)
     out["selected_color"] = hit.text.strip()
     out["shot"] = str(d.last_shot)
-    prices = _parse_buy_panel_size_prices(items)
+    from .recover_buy_panel_prices import (
+        merge_price_passes, parse_buy_panel_size_prices_detailed,
+    )
+    prices_det = parse_buy_panel_size_prices_detailed(items)
     # Always run a zoom-OCR pass on the size/price band: small ¥ labels are often
     # garbled at 1x even when the rest of the panel reads cleanly.
     from PIL import Image, ImageEnhance, ImageOps
@@ -926,10 +923,11 @@ def _read_buy_panel_prices(d: AppDriver, tag: str, color_name: str) -> dict[str,
                       float(i["x"]) / 2, box[1] + float(i["y"]) / 2,
                       float(i["w"]) / 2, float(i["h"]) / 2)
               for i in res.get("items", [])]
-    for sz, val in _parse_buy_panel_size_prices(zitems).items():
-        if sz not in prices:
-            prices[sz] = val
+    zprices_det = parse_buy_panel_size_prices_detailed(zitems)
+    prices, arb = merge_price_passes(prices_det, zprices_det)
     out["prices"] = prices
+    if arb:
+        out["price_arbitration"] = arb
     _dismiss_buy_panel(d, tag)
     return out
 
@@ -962,7 +960,7 @@ def _jump_chip_row_to_color(d: AppDriver, tag: str, color_name: str) -> bool:
     _click_px(d, 1980, 482)
     panel = d.see(f"{tag}_jgrid", retries=2)
     cands = [i for i in panel if i.conf >= 0.2 and 780 <= i.y <= 1400
-             and _chip_belongs_to_color(i.text, color_name) and len(i.text.strip()) <= 45]
+             and color_matches(i.text, color_name) and len(i.text.strip()) <= 45]
     if not cands:
         _click_px(d, 1998, 482)  # dismiss the unmatched color grid
         d.see(f"{tag}_jgridclose", retries=1)
