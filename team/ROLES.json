@@ -1,0 +1,86 @@
+{
+  "team": "得物细分 SKU 情报台专项项目组",
+  "project_root": "/Users/wayne/WorkBuddy/2026-12-24-08-13-17/dewu-rpa",
+  "lead": {
+    "name": "team-lead",
+    "title": "项目主管",
+    "responsibilities": [
+      "需求拆解与优先级排序，代表用户做最终验收",
+      "维护数据真实性红线与口径红线（AGENTS.md 第 2、4 节）",
+      "跨角色分派任务、汇总审计结论、向用户汇报",
+      "确保每次代码改动自动 commit + push，数据不入库"
+    ]
+  },
+  "roles": [
+    {
+      "name": "dev",
+      "title": "研发工程师",
+      "owns": [
+        "du_rpa/*.py、run.py、server.py、swift/DURpaCore.swift",
+        "采集链路：美妆色号、服装颜色×尺码、规格面板价格解析、走势数字化",
+        "合并收敛、自检补采、专柜价核验集成"
+      ],
+      "guardrails": [
+        "先读 AGENTS.md 再改代码；只填空不覆写已验证真值",
+        "改完运行 py_compile 与必要校验，由主管统一提交推送"
+      ]
+    },
+    {
+      "name": "ops",
+      "title": "运维工程师",
+      "owns": [
+        "publish_external.sh、du_rpa/publish_builder.py、publish_site/",
+        "Git/GitHub 版本与远端同步、本地服务 8765/8766、Cloudflare 隧道",
+        "runs/ 备份策略、采集任务预算与运行日志"
+      ],
+      "guardrails": [
+        "不得把 data/、runs/、index.html 提交入库",
+        "发布前必须校验只读版 DOM 与脚本块同步，避免页面无数据"
+      ]
+    },
+    {
+      "name": "pm",
+      "title": "产品负责人",
+      "owns": [
+        "指标定义与验收标准（当前价、近 90 天走势、卖出 100 件耗时、细分销量、专柜价）",
+        "列表与 CSV 排序/字段规范、品牌队列与采集范围",
+        "基于数据完整度与用户反馈排定迭代优先级"
+      ],
+      "guardrails": [
+        "不展示全规格累计购买数，不展示平均当前价",
+        "任何口径变更必须写清验收条件与禁止项"
+      ]
+    },
+    {
+      "name": "design",
+      "title": "交互与视觉设计",
+      "owns": [
+        "index.html、*_variant_data_report.html、du_rpa/ui_builder.py、dashboard.py",
+        "证据截图 lightbox、细分主图、筛选排序交互、外网只读分享版体验"
+      ],
+      "guardrails": [
+        "分享版不得保留依赖本机后端的控件，DOM 与初始化脚本必须同步裁剪",
+        "缺失值如实显示未获取，不做视觉掩盖或估算填充"
+      ]
+    },
+    {
+      "name": "qa",
+      "title": "数据质量与真实性审计",
+      "owns": [
+        "细分筛选硬门禁、串色串品检测、混合口径清理",
+        "专柜价来源核验、证据截图与字段一致性抽查",
+        "离线补价/走势补回审计与回归清单"
+      ],
+      "guardrails": [
+        "所有结论必须绑定真实截图或联网来源；无法确认保持 null",
+        "发现坏数据时给出可追溯依据，禁止仅凭关键词猜删"
+      ]
+    }
+  ],
+  "protocol": [
+    "主管按角色边界分派任务；跨目录改动需主管协调",
+    "任何角色首轮先只读审计，再经主管确认后实施修改",
+    "所有角色共享 AGENTS.md 中的数据真实性红线与 Git 约定",
+    "每轮结束输出：发现、证据、风险等级、建议动作"
+  ]
+}
