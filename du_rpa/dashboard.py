@@ -679,7 +679,14 @@ setInterval(()=>{ if(!ONLINE) probeBackend(); else refreshState(); }, 2000);
 
 
 def build_dashboard(out_path: Path | None = None, state: dict[str, Any] | None = None) -> Path:
-    """Write the multi-brand dashboard HTML with all discovered datasets embedded."""
+    """Write the multi-brand dashboard HTML with all discovered datasets embedded.
+
+    Every rebuild first runs evidence-safe automatic cleanup (WebP conversion +
+    pruning unreferenced screenshots), so rerunning data collection never leaves
+    stale screenshots behind or requires a separate cleanup instruction.
+    """
+    from .cleanup_runs import auto_cleanup
+    auto_cleanup(apply=True, convert_webp=True)
     datasets = discover_datasets()
     brands = load_brands()
     # Brand chips order follows configured brands first, then any extra datasets

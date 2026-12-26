@@ -71,6 +71,17 @@ python3 run.py --brand Dior --skip-rpa
 
 **输出**：`data/<brand>_variant_raw.json`（原始）→ `data/<brand>_variant_data.json` / `.csv`（收敛后）→ `<brand>_variant_data_report.html`、`index.html`（内嵌证据图、可筛选排序/放大/导出 CSV 的多品牌看板）。全部运行产物只留本地。
 
+## 自动清理与 WebP 证据库
+
+每次重跑采集、自检或刷新看板（`build_dashboard()`）都会自动执行 `du_rpa/cleanup_runs.auto_cleanup()`，无需单独发清理指令：
+
+1. 扫描 `data/`、`runs/` JSON/日志/审计、HTML 中的全部图片引用；
+2. 将被引用截图原位转为 **WebP**（quality 85），同步改写所有引用路径，并以硬链接镜像到 `runs/evidence/`；
+3. 校验证据库完好后，分批删除被替代的 PNG 和所有未被引用的探针/中间态截图；JSON、日志与审计文件永不删除；
+4. 结果写入 `runs/cleanup_report_*.json`（`broken_evidence_links_after=0`），转换映射写入 `runs/evidence_webp_manifest.json`。
+
+手动评估可执行 `python3 -m du_rpa.cleanup_runs`（dry-run）或加 `--apply`；临时关闭自动钩子设置 `DEWU_NO_AUTO_CLEANUP=1`。`ui_builder._resolve_evidence_path()` 同时兼容历史 `.png` 引用，不会静默丢图。
+
 ## 外网只读分享
 
 `du_rpa/publish_builder.py` 从当前 `index.html` 生成只读分享版 `publish_site/index.html`：内嵌全品牌数据与证据图，保留筛选、排序、大图预览与 CSV 导出，同步裁剪掉依赖本机后端的控制台 DOM **及其脚本块**（只删 DOM 会导致初始化异常、页面无数据）。
@@ -92,6 +103,7 @@ python3 run.py --brand Dior --skip-rpa
 | `du_rpa/self_check.py` / `trend_repair.py` | 有预算自检与走势定向复采 |
 | `du_rpa/recover_buy_panel_prices.py` / `gui_price_recovery.py` | 规格面板双排版价格离线复核与真机定向补价 |
 | `du_rpa/assemble.py` / `ui_builder.py` / `dashboard.py` | 收敛、单品牌报告与多品牌控制台生成 |
+| `du_rpa/cleanup_runs.py` | WebP 证据归档、引用同步与每次重建自动清理 |
 | `du_rpa/publish_builder.py` / `publish_external.sh` | 外网只读分享页构建与发布 |
 | `run.py` / `server.py` | 命令行入口与本机控制台服务 |
 | `AGENTS.md` | 仓库级强制工作约定（Git、真实性红线、口径规范） |

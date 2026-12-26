@@ -13,10 +13,10 @@
   不要等用户发话、不要询问是否提交或推送、不要把未提交或未推送的改动留在工作区；本地 `main` 与 `origin/main` 必须始终保持一致。
 - 若远端尚未配置、认证失败或网络不可达，必须显式告知用户需要补充的 remote 地址或授权，不得静默跳过推送；待远端恢复后第一时间补推。
 - 重要里程碑打版本 tag（已有 `v1.0.0`、`v1.1.0`）。
-- **Git 只管理代码，不管理运行产出的数据**：`data/` 整个目录（原始/收敛 JSON、CSV、海外核验来源、运行时品牌配置 `brands.json`、缩略图）、`runs/`（约 8.7GB GUI 截图与断点）、`index.html` 与 `*_variant_data_report.html`（可重建看板）、`__pycache__` 一律只留本地，不提交、不推送；默认品牌定义在 `du_rpa/dashboard.py` 的 `DEFAULT_BRANDS`。
+- **Git 只管理代码，不管理运行产出的数据**：`data/` 整个目录（原始/收敛 JSON、CSV、海外核验来源、运行时品牌配置 `brands.json`、缩略图）、`runs/`（GUI 截图与断点，已自动转 WebP 归档）、`index.html` 与 `*_variant_data_report.html`（可重建看板）、`__pycache__` 一律只留本地，不提交、不推送；默认品牌定义在 `du_rpa/dashboard.py` 的 `DEFAULT_BRANDS`。
 - 采集产物由 RPA 在本地生成，仓库克隆后运行采集即可重建；发现历史中误入库的数据文件时应从索引和 git 历史中清除。
 - 每次改动后运行基本校验：`python3 -m py_compile du_rpa/*.py run.py server.py`；若重建 HTML，抽取内嵌 `<script>` 用 `node --check` 校验；核对 JSON 与 CSV 条数一致、CSV 不含 `purchase_records_label_raw` 列。
-- **runs/ 空间治理与证据库**：`runs/` 内截图仅作真实证据与审计溯源，占用过大时执行 `python3 -m du_rpa.cleanup_runs`（先 dry-run，确认后 `--apply`）回收空间。脚本扫描 `data/*.json`、`runs/` 下 JSON/日志/审计、报告与源码中的截图引用，把被引用图片以硬链接镜像到 `runs/evidence/`（同 inode、零额外空间、不依赖原 run 目录），校验证据库完好后才分批删除未被引用的 PNG/JPG；JSON / 日志 / 审计文件永不删除，执行后核对 `runs/cleanup_report_*.json` 中 `broken_evidence_links=0`。
+- **runs/ 自动空间治理与 WebP 证据库**：截图仅作真实证据与审计溯源，**每次重跑数据/重建看板时自动清理，不需要人工发指令**——`build_dashboard()` 开头调用 `du_rpa.cleanup_runs.auto_cleanup()`，先将被引用 PNG/JPG 原位转为 WebP（quality 85）并同步改写 `data/`、`runs/` JSON/日志与 HTML 中的图片引用，再以硬链接镜像到 `runs/evidence/`，校验证据库完好后分批删除被替代的 PNG 与所有未被引用的截图；JSON / 日志 / 审计文件永不删除，报告写入 `runs/cleanup_report_*.json`（须核对 `broken_evidence_links_after=0`），映射表在 `runs/evidence_webp_manifest.json`。手动可执行 `python3 -m du_rpa.cleanup_runs`（dry-run）或 `--apply`；临时关闭自动钩子设置 `DEWU_NO_AUTO_CLEANUP=1`。`ui_builder._resolve_evidence_path()` 提供 WebP/evidence 回退查找，保证旧 `.png` 引用也不会静默丢图。
 
 - **重写 git 历史前必须先备份本地 `data/`**：`git filter-branch` 等命令会重建工作树并可能误删被忽略的本地数据；执行前把 `data/` 完整复制到工作区外的备份目录，执行后逐项核对 `data/` 文件完好并必要时恢复。
 

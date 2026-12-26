@@ -104,9 +104,15 @@ class AppDriver:
         raise RuntimeError(f"无法激活得物 App: {res}")
 
     def capture(self, name: str | None = None, full_screen: bool = False) -> Path:
+        """Capture the Dewu window directly to WebP (no PNG intermediate in runs/).
+
+        Swift writes to its fixed /tmp/du_capture.png scratch file, which Python
+        re-encodes to WebP under runs/. This keeps screenshot storage ~10x smaller
+        and avoids deleting files during collection.
+        """
+        from PIL import Image
         self.shot_seq += 1
-        path = self.run_dir / f"{name or 'shot'}_{self.shot_seq:03d}.png"
-        args = ["capture", "--out", str(path)]
+        args = ["capture"]
         if not full_screen:
             # Exact window-bounds crop: avoids the extra shadow/frame margin of -l captures
             w = self.window
@@ -119,6 +125,10 @@ class AppDriver:
         if not res.get("ok"):
             raise RuntimeError(f"截屏失败: {res}")
         self.scale = res.get("width", 1024 * 2) / max(self.window["w"], 1)
+        scratch = Path(res.get("path") or "/tmp/du_capture.png")
+        path = self.run_dir / f"{name or 'shot'}_{self.shot_seq:03d}.webp"
+        with Image.open(scratch) as im:
+            im.convert("RGB").save(path, format="WEBP", quality=85, method=4)
         self.last_shot = path
         return path
 
@@ -231,8 +241,8 @@ class AppDriver:
         crop = ImageOps.autocontrast(crop, cutoff=1)
         crop = ImageEnhance.Contrast(crop).enhance(2.0)
         crop = crop.resize(((box[2] - box[0]) * scale, (box[3] - box[1]) * scale), Image.LANCZOS)
-        zpath = self.last_shot.with_name(self.last_shot.stem + "_zoom.png")
-        crop.save(zpath)
+        zpath = self.last_shot.with_name(self.last_shot.stem + "_zoom.webp")
+        crop.convert("RGB").save(zpath, format="WEBP", quality=85, method=4)
         res = run_core("ocr", str(zpath), timeout=120)
         items = []
         for i in res.get("items", []):

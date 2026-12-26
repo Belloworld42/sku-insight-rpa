@@ -275,8 +275,8 @@ def _sheet_chips_zoom(d: AppDriver, tag: str) -> list[dict[str, str]]:
     crop = ImageOps.autocontrast(im.crop(box), cutoff=1)
     crop = ImageEnhance.Contrast(crop).enhance(1.8).resize(
         ((box[2] - box[0]) * 2, (box[3] - box[1]) * 2), Image.LANCZOS)
-    zpath = p.with_name(p.stem + "_chipzoom.png")
-    crop.save(zpath)
+    zpath = p.with_name(p.stem + "_chipzoom.webp")
+    crop.convert("RGB").save(zpath, format="WEBP", quality=85, method=4)
     res = run_core("ocr", str(zpath), timeout=120)
     scale = 2.0
     items = [OcrItem(str(i["text"]), float(i["conf"]),
@@ -486,8 +486,8 @@ def _zoom_variant_texts(shot_path: str | None) -> list[str]:
     crop = ImageOps.autocontrast(im.crop(box), cutoff=1)
     crop = ImageEnhance.Contrast(crop).enhance(2.0).resize(
         ((box[2] - box[0]) * 3, (box[3] - box[1]) * 3), Image.LANCZOS)
-    zpath = p.with_name(p.stem + "_varzoom.png")
-    crop.save(zpath)
+    zpath = p.with_name(p.stem + "_varzoom.webp")
+    crop.convert("RGB").save(zpath, format="WEBP", quality=85, method=4)
     res = run_core("ocr", str(zpath), timeout=120)
     return [str(i["text"]).strip() for i in res.get("items", [])
             if float(i.get("conf", 0)) >= 0.25 and SIZE_SUFFIX_RE.search(str(i["text"]).strip())]
@@ -916,8 +916,8 @@ def _read_buy_panel_prices(d: AppDriver, tag: str, color_name: str) -> dict[str,
     crop = ImageOps.autocontrast(im.crop(box), cutoff=1)
     crop = ImageEnhance.Contrast(crop).enhance(1.6).resize(
         ((box[2] - box[0]) * 2, (box[3] - box[1]) * 2), Image.LANCZOS)
-    zpath = Path(d.last_shot).with_name(Path(d.last_shot).stem + "_sizepzoom.png")
-    crop.save(zpath)
+    zpath = Path(d.last_shot).with_name(Path(d.last_shot).stem + "_sizepzoom.webp")
+    crop.convert("RGB").save(zpath, format="WEBP", quality=85, method=4)
     res = run_core("ocr", str(zpath), timeout=120)
     zitems = [OcrItem(str(i["text"]), float(i["conf"]),
                       float(i["x"]) / 2, box[1] + float(i["y"]) / 2,

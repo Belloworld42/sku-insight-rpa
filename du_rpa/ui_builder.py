@@ -381,6 +381,31 @@ def _thumb_map() -> dict[str, dict[str, str]]:
     return _THUMB_CACHE
 
 
+def _evidence_index(root: Path) -> dict[str, list[Path]]:
+    """Basename index of runs/evidence/ so WebP-hard-linked evidence is always found."""
+    from collections import defaultdict
+    idx: dict[str, list[Path]] = defaultdict(list)
+    ev = root / "runs" / "evidence"
+    if ev.is_dir():
+        for p in ev.rglob("*"):
+            if p.is_file() and p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
+                idx[p.name.lower()].append(p)
+    return idx
+
+
+def _resolve_evidence_path(rel: str, root: Path, ev_idx: dict[str, list[Path]]) -> Path | None:
+    p = Path(rel)
+    candidates = [p if p.is_absolute() else root / p]
+    if p.suffix.lower() != ".webp":
+        candidates.append(candidates[0].with_suffix(".webp"))
+    for name in {p.name.lower(), (p.stem + ".webp").lower()}:
+        candidates.extend(ev_idx.get(name, ()))
+    for c in candidates:
+        if c.is_file():
+            return c
+    return None
+
+
 def _embed_evidence_images(data: dict[str, Any], root: Path, max_width: int = 800,
                            quality: int = 68) -> dict[str, Any]:
     """Return a copy of `data` with evidence screenshots embedded once via an image registry.
@@ -394,6 +419,7 @@ def _embed_evidence_images(data: dict[str, Any], root: Path, max_width: int = 80
     registry: dict[str, dict[str, str]] = {}
     brand = str(data.get("meta", {}).get("brand", ""))
     tmap = _thumb_map().get(brand, {})
+    ev_idx = _evidence_index(root)
     out = {**data, "skus": [], "_img_registry": registry}
     for s in data.get("skus", []):
         ev = s.get("evidence") or {}
@@ -403,10 +429,8 @@ def _embed_evidence_images(data: dict[str, Any], root: Path, max_width: int = 80
             rel = ev.get(key)
             if not rel or not isinstance(rel, str):
                 continue
-            p = Path(rel)
-            if not p.is_absolute():
-                p = root / p
-            if not p.exists():
+            p = _resolve_evidence_path(rel, root, ev_idx)
+            if p is None:
                 continue
             k = str(p)
             img_id = "img_" + hashlib.sha1(k.encode("utf-8")).hexdigest()[:14]
