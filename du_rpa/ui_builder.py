@@ -14,7 +14,7 @@ EVIDENCE_LABELS = {
     "series_popup_shot": "系列弹窗（按销量排序）",
     "sheet_open_shot": "最近购买弹层（打开时）",
     "sheet_filtered_shot": "最近购买弹层（筛选后）",
-    "chart_shot": "得物价格趋势折线图",
+    "chart_shot": "价格趋势折线图",
     "timeline_tail_shot": "购买记录末条 / 100 条标注",
     "color_shot": "颜色选择",
     "chip_shot": "尺码 / 规格选择",
@@ -26,7 +26,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>得物细分 SKU 情报台 · __BRAND__</title>
+<title>细分 SKU 情报台 · __BRAND__</title>
 <style>
 :root{
   --bg:#f5f6f8; --panel:#ffffff; --line:#e5e8ee; --text:#1b2230; --muted:#6b7688;
@@ -109,8 +109,8 @@ svg text{fill:#6b7688;font-size:11px}
 <div class="wrap">
   <header>
     <div>
-      <div style="display:flex;align-items:center;gap:10px"><h1>得物细分 SKU 销量与价格情报台</h1><span class="badge" id="brandBadge"></span></div>
-      <div class="sub">粒度：色号 / 规格级细分 SKU · 数据来源：本机得物 App 真实界面采集 + 联网公开专柜价格检索 · 未获取项如实留空</div>
+      <div style="display:flex;align-items:center;gap:10px"><h1>目标 App 细分 SKU 销量与价格情报台</h1><span class="badge" id="brandBadge"></span></div>
+      <div class="sub">粒度：色号 / 规格级细分 SKU · 数据来源：本机目标电商 App 真实界面采集 + 联网公开专柜价格检索 · 未获取项如实留空</div>
     </div>
     <div class="meta" id="metaBox"></div>
   </header>
@@ -139,7 +139,7 @@ svg text{fill:#6b7688;font-size:11px}
 
   <table>
     <thead><tr>
-      <th style="width:76px">细分主图</th><th>#</th><th>所属商品（销量榜）</th><th>细分 SKU / 色号</th><th>细分销量（得物原始展示）</th>
+      <th style="width:76px">细分主图</th><th>#</th><th>所属商品（销量榜）</th><th>细分 SKU / 色号</th><th>细分销量（目标 App 原始展示）</th>
       <th>卖出 100 件所需时间</th><th>当前价格</th><th>近 90 天历史价格走势</th><th>日本专柜</th><th>韩国专柜</th><th>中国香港专柜</th>
     </tr></thead>
     <tbody id="rows"></tbody>
@@ -254,7 +254,7 @@ function render(){
   document.querySelectorAll('#rows img.rowthumb').forEach(img=>img.onclick=e=>{
     e.stopPropagation();
     document.getElementById('lbImg').src=img.dataset.full;
-    document.getElementById('lbCap').textContent=img.alt+' · 得物 App 真实截图裁剪（点击空白处关闭）';
+    document.getElementById('lbCap').textContent=img.alt+' · 目标电商 App 真实截图裁剪（点击空白处关闭）';
     document.getElementById('lightbox').classList.add('show');
   });
 }
@@ -317,9 +317,9 @@ function openDetail(rank){
         <div class="note">所有价格均附可点击来源链接；未检索到可信来源时保持「未获取」，不做估算或填充。</div>
       </div>
     </div>
-    <div class="card"><h3>该细分 SKU 近 90 天历史价格走势（得物 App 筛选色号后采集）</h3>${lineChart(s.price_history)}
+    <div class="card"><h3>该细分 SKU 近 90 天历史价格走势（目标电商 App 筛选色号后采集）</h3>${lineChart(s.price_history)}
       ${s.price_history_note?`<div class="note" style="color:#c97a00">${esc(s.price_history_note)}</div>`:''}
-      <div class="legend"><span><i class="dot" style="background:#d5304a"></i>得物价格</span>
+      <div class="legend"><span><i class="dot" style="background:#d5304a"></i>目标 App 价格</span>
       <span>成交均价：${s.avg_transaction_price!=null?'¥'+fmt(s.avg_transaction_price,2):'—'} · 想要人数：${fmt(s.want_count)}</span>
       <span>数据来源：${esc(s.price_history_source||'—')}</span></div></div>
     <div class="card"><h3>最近真实成交样本（购买记录原始 OCR）</h3>${sampleHtml}</div>
@@ -350,7 +350,7 @@ document.getElementById('export').onclick=()=>{
   }
   const blob=new Blob(['\ufeff'+rows.join('\n')],{type:'text/csv;charset=utf-8'});
   const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
-  a.download=`得物细分SKU_${META.brand||'SKU'}_${(META.collected_at||'').slice(0,10)}.csv`; a.click();
+  a.download=`细分SKU_${META.brand||'SKU'}_${(META.collected_at||'').slice(0,10)}.csv`; a.click();
 };
 render();
 </script>

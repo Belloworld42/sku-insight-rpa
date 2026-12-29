@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Dewu variant-level SKU RPA.
+"""Target app variant-level SKU RPA.
 
 Collects brand top-N products, then for each product the best-selling variant
 (color / specification) via the series popup's 销量 sort; reads that variant's
@@ -57,8 +57,8 @@ def main() -> None:
     ap.add_argument("--no-live-overseas", dest="live_overseas", action="store_false",
                     help="仅使用已核验缓存，不联网检索专柜价")
     ap.add_argument("--overseas-only", action="store_true",
-                    help="不跑得物 App，仅对已有细分数据重新核验/补齐日/韩/港专柜价")
-    ap.add_argument("--skip-rpa", action="store_true", help="跳过得物 App 采集，使用已有 raw JSON")
+                    help="不跑目标电商 App，仅对已有细分数据重新核验/补齐日/韩/港专柜价")
+    ap.add_argument("--skip-rpa", action="store_true", help="跳过目标电商 App 采集，使用已有 raw JSON")
     ap.add_argument("--parent-only", action="store_true", help="使用旧的 SPU 聚合级采集器")
     ap.add_argument("--self-check", dest="self_check", action="store_true", default=True,
                     help="默认开启：采集完成后自检当前价/走势缺失并有上限地定向重采")

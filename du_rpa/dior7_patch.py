@@ -37,31 +37,31 @@ def main() -> None:
     patch = {
         "sell_100_time": {
             "value": 34.0, "unit": "天", "method": "app_variant_exact",
-            "formula": ("得物 App「最近购买」按色号『#009玫瑰豆沙』筛选后明确标注"
+            "formula": ("目标电商 App「最近购买」按色号『#009玫瑰豆沙』筛选后明确标注"
                         "『仅展示最近100条购买记录』，第100条真实成交时间为『34天前』"
                         "（其前密集区间为33天前；采样于 2026-12-24 19:45）"),
             "raw_fields": ["34天前", "仅展示最近100条购买记录"],
-            "source": "得物 App 商品详情页 → 最近购买 → 按色号 #009玫瑰豆沙 筛选 → 购买记录",
+            "source": "目标电商 App 商品详情页 → 最近购买 → 按色号 #009玫瑰豆沙 筛选 → 购买记录",
         },
         "timeline_explicit_100_note": True,
         "timeline_tail": last,
         "timeline_samples": samples,
         "price_history": points,
         "price_history_source": (
-            "得物 App「最近购买」按色号『#009玫瑰豆沙』筛选后的 30 天价格趋势折线"
+            "目标电商 App「最近购买」按色号『#009玫瑰豆沙』筛选后的 30 天价格趋势折线"
             "（按坐标轴刻度数字化，误差约 ±1~3 元）"),
         "chart_calibration": {"y_axis": dg.get("y_axis"), "x_axis": dg.get("x_axis")},
         "avg_transaction_price": 387.33,
         "want_count": 10.0,
         "release_price": 390.0,
         "price_history_note": (
-            "上午 09:55 采集时得物该色号 90 天窗口未绘制青色折线；19:45 复测时得物已补齐"
+            "上午 09:55 采集时目标 App 该色号 90 天窗口未绘制青色折线；19:45 复测时目标 App 已补齐"
             "该色号成交数据，30 天筛选窗口呈现真实青色折线（19 点，¥327–¥387，"
             "App 展示成交均价 ¥387.33 / 想要人数 10），已按当前真实数据重采。"),
         "timeline_scope_note": (
             "按 #009 玫瑰豆沙筛选后明确标注『仅展示最近100条购买记录』，第100条『34天前』；"
             "上午采集时该色号仅 12 条可见成交、末条『217天前』（无100条标注），"
-            "属得物补齐历史成交前的部分口径，已作废重采。"),
+            "属目标 App 补齐历史成交前的部分口径，已作废重采。"),
         "evidence_patch": {
             "chart_shot": str(CHART.relative_to(ROOT)),
             "shade_filtered_chart_shot": str(CHART.relative_to(ROOT)),

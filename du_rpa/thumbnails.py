@@ -1,4 +1,4 @@
-"""Crop genuine variant-level product thumbnails from real Dewu series-popup screenshots."""
+"""Crop genuine variant-level product thumbnails from real target app series-popup screenshots."""
 from __future__ import annotations
 
 import base64

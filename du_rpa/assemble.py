@@ -1,4 +1,4 @@
-"""Merge variant-level Dewu RPA data with verified overseas sources and emit JSON/CSV/HTML."""
+"""Merge variant-level RPA data for the target app with verified overseas sources and emit JSON/CSV/HTML."""
 from __future__ import annotations
 
 import csv

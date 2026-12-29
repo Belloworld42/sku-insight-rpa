@@ -1,7 +1,7 @@
 """Targeted live repair for SKUs whose 90-day price trend was missed in capture.
 
 Root cause observed on real screenshots: the 最近购买 bottom sheet had been
-scrolled down to the purchase-record list, so the 得物价格趋势 chart above it
+scrolled down to the purchase-record list, so the 价格趋势 chart above it
 was outside the viewport (the data exists in the App). This script re-opens each
 target variant via the 销量-sorted series popup, scrolls the sheet back to its
 top, explicitly selects the 90天 tab, captures the real chart and digitizes it.
@@ -49,17 +49,17 @@ def _rel(path: str | Path | None) -> str | None:
 
 
 def _sheet_to_top(d: AppDriver, tag: str, max_scrolls: int = 6) -> bool:
-    """Swipe down inside the sheet until the 得物价格趋势 header is visible."""
+    """Swipe down inside the sheet until the 价格趋势 header is visible."""
     for k in range(max_scrolls):
         items = d.see(f"{tag}_top{k}", retries=2)
         if _recover_network(d, f"{tag}_top{k}"):
             items = d.last_items
-        if any("得物价格趋势" in i.text for i in items):
+        if any("价格趋势" in i.text for i in items):
             return True
         d.drag(1000, 700, 1000, 1450, steps=22)
         time.sleep(0.45)
     items = d.see(f"{tag}_top_final", retries=2)
-    return any("得物价格趋势" in i.text for i in items)
+    return any("价格趋势" in i.text for i in items)
 
 
 def _select_90d_and_digitize(d: AppDriver, tag: str) -> dict[str, Any]:
@@ -243,7 +243,7 @@ def repair_brand(brand: str, ranks: set[int] | None = None,
                 rec["filter_applied"] = picked
                 # 4) Scroll back to sheet top so the chart is in viewport
                 if not _sheet_to_top(d, tag):
-                    raise RuntimeError("弹层回到顶部后仍未见『得物价格趋势』")
+                    raise RuntimeError("弹层回到顶部后仍未见『价格趋势』")
                 # 5) Explicitly select 90天 + digitize real pixels
                 res = _select_90d_and_digitize(d, tag)
                 span_days = None
@@ -262,7 +262,7 @@ def repair_brand(brand: str, ranks: set[int] | None = None,
                     if val is not None:
                         s["current_price"] = {
                             "value": val, "currency": "CNY", "price_type": "lowest_ask",
-                            "source": (f"得物 App「最近购买」筛选细分后趋势区最低出价（¥{val:g}；"
+                            "source": (f"目标电商 App「最近购买」筛选细分后趋势区最低出价（¥{val:g}；"
                                        "该细分显示 ¥--/缺货时的当前最低在卖报价，非细分成交价；"
                                        "最近成交价与发售价分别保留）"),
                             "captured_at": now_iso(),
@@ -283,7 +283,7 @@ def repair_brand(brand: str, ranks: set[int] | None = None,
                 elif res["points"]:
                     s["price_history"] = res["points"]
                     s["price_history_source"] = (
-                        "得物 App「最近购买」筛选细分后的近 90 天价格趋势折线（显式选中『90天』，"
+                        "目标电商 App「最近购买」筛选细分后的近 90 天价格趋势折线（显式选中『90天』，"
                         "按坐标轴真实刻度数字化，误差约 ±1~3 元；定向复采补回）"
                     )
                     s["chart_calibration"] = {

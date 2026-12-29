@@ -144,7 +144,7 @@ def finalize(brand: str, category: str, max_variants: int = 10) -> dict[str, Any
     raw["skus"] = kept
     raw["meta"]["finalized_at"] = now_iso()
     raw["meta"]["ranking"] = (
-        f"得物品牌搜索「销量」排序前 {len(by_parent)} 个商品，每个商品在系列弹窗按「销量」排序取前 {max_variants} 个细分 SKU"
+        f"目标 App 品牌搜索「销量」排序前 {len(by_parent)} 个商品，每个商品在系列弹窗按「销量」排序取前 {max_variants} 个细分 SKU"
         + ("（服装精确到颜色×尺码）" if category == "apparel" else "（美妆精确到色号/规格）")
     )
     raw_path.write_text(json.dumps(raw, ensure_ascii=False, indent=2), encoding="utf-8")

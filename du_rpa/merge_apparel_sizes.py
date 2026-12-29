@@ -21,7 +21,7 @@ from .size_norm import canon_size
 SIZE_ORDER = ("XXXS", "XXS", "XS", "S", "M", "L", "XL", "XXL", "XXXL", "OS")
 OLD_PRICE_WARNING = (
     "旧批次口径：当前价取颜色卡片/默认尺码展示价，并非该颜色×尺码独立价格"
-    "（得物「立即购买」规格面板中同色不同尺码价格不同），已清空待按全尺码重采。"
+    "（目标 App「立即购买」规格面板中同色不同尺码价格不同），已清空待按全尺码重采。"
 )
 
 

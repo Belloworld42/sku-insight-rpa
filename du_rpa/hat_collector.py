@@ -165,7 +165,7 @@ def collect_hat(run_dir: Path | None = None) -> dict[str, Any]:
         "variant_sales_label_raw": vc.get("sales_label", ""),
         "variant_sales_count": vc.get("sales_count"),
         "variant_rank_in_series": 1,
-        "variant_sales_note": "得物「请选择不同款式」弹窗按『销量』排序后，细分颜色卡片直接展示『x人付款』数值；取排序第 1 张卡片。",
+        "variant_sales_note": "目标 App「请选择不同款式」弹窗按『销量』排序后，细分颜色卡片直接展示『x人付款』数值；取排序第 1 张卡片。",
         "current_price": vc.get("price"),
         "avg_transaction_price": chart["avg_transaction_price"],
         "want_count": chart["want_count"],

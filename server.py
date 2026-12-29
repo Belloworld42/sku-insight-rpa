@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Local web console for Dewu variant-level RPA.
+"""Local web console for the target app variant-level RPA.
 
 Start with:  python3 server.py
 Then open:   http://127.0.0.1:8765/
 
 The browser UI (index.html) embeds all discovered datasets for offline viewing and
 calls these APIs for multi-brand configuration and RPA job launch/monitoring.
-Because the Dewu Mac app is a single GUI, jobs run strictly sequentially in a queue.
+Because the the target app Mac app is a single GUI, jobs run strictly sequentially in a queue.
 """
 from __future__ import annotations
 
@@ -98,7 +98,7 @@ def worker() -> None:
             STATE["jobs"].insert(0, job)
             STATE["jobs"] = STATE["jobs"][:20]
         if overseas_only:
-            log(f"=== 核验日/韩/中国香港专柜价：{name}（仅联网检索，不跑得物 App）===")
+            log(f"=== 核验日/韩/中国香港专柜价：{name}（仅联网检索，不跑目标电商 App）===")
         else:
             log(f"=== 启动采集：{name}（类目 {item.get('category','auto')}，前 {item.get('top',10)} 个商品，含专柜价联网核验）===")
         try:
@@ -300,7 +300,7 @@ def main() -> None:
     build_dashboard()
     threading.Thread(target=worker, daemon=True).start()
     srv = ThreadingHTTPServer((args.host, args.port), Handler)
-    print(f"得物 RPA 控制台已启动：http://{args.host}:{args.port}/")
+    print(f"目标 App RPA 控制台已启动：http://{args.host}:{args.port}/")
     print("按 Ctrl+C 退出")
     try:
         srv.serve_forever()

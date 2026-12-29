@@ -1,4 +1,4 @@
-"""Dewu variant-level (color/shade) RPA collector.
+"""Target app variant-level (color/shade) RPA collector.
 
 Verified app display logic (2026-12-24, DUApp v6.7.1):
 1. Brand search sorted by 销量 -> top product cards (SPU level).
@@ -278,10 +278,10 @@ def _pick_variant_in_filter(d: AppDriver, code: str | None, name: str, tag: str,
 def _digitize_chart(d: AppDriver, tag: str) -> dict[str, Any]:
     """Capture the variant-filtered 90-day price-trend chart and digitize it."""
     # 若弹层被滚到购买记录区，先把内容滑回顶部，否则趋势图不在可视区。
-    # 用短距离拖动并检查弹层存活：长距离下拉会把得物底部弹层直接拉关闭。
+    # 用短距离拖动并检查弹层存活：长距离下拉会把目标 App 底部弹层直接拉关闭。
     for _ in range(5):
         blob = " ".join(i.text for i in d.last_items)
-        if any("得物价格趋势" in i.text for i in d.last_items):
+        if any("价格趋势" in i.text for i in d.last_items):
             break
         if not any(k in blob for k in ("最近购买", "购买记录", "仅展示最近100条",
                                        "鉴别记录", "商家竞价")):
@@ -291,7 +291,7 @@ def _digitize_chart(d: AppDriver, tag: str) -> dict[str, Any]:
         time.sleep(0.35)
         d.see(f"{tag}_chart_top", retries=1)
     if not any(k in " ".join(i.text for i in d.last_items)
-               for k in ("得物价格趋势", "购买记录", "鉴别记录", "商家竞价")):
+               for k in ("价格趋势", "购买记录", "鉴别记录", "商家竞价")):
         return {"chart_shot": str(d.last_shot) if d.last_shot else None,
                 "points": [], "method": "sheet_dismissed", "calibration": {}}
     # OCR 常把「最新 30天 90天 全部」合并成一个框，按左 1/4 会误点 30天；
@@ -357,7 +357,7 @@ def _collect_filtered_timeline(d: AppDriver, tag: str, code: str | None,
             stall = 0
         prev_sig = sig
         if not any(k in blob for k in ("最近购买", "购买记录", "仅展示最近100条",
-                                       "鉴别记录", "商家竞价", "得物价格趋势")):
+                                       "鉴别记录", "商家竞价", "价格趋势")):
             # A previous drag dismissed the bottom sheet; stop rather than
             # scrolling the underlying product page into the image gallery.
             break
@@ -370,10 +370,10 @@ def _collect_filtered_timeline(d: AppDriver, tag: str, code: str | None,
         if note_100:
             sell_100 = {
                 "value": last["value"], "unit": last["unit"], "method": "app_variant_exact",
-                "formula": (f"得物 App「最近购买」筛选色号『{name}』后明确标注『仅展示最近100条购买记录』，"
+                "formula": (f"目标电商 App「最近购买」筛选色号『{name}』后明确标注『仅展示最近100条购买记录』，"
                             f"第100条真实成交时间为『{last['time_raw']}』（采样于 {now_iso()}）"),
                 "raw_fields": [last["time_raw"], "仅展示最近100条购买记录"],
-                "source": "得物 App 商品详情页 → 最近购买 → 按色号筛选 → 购买记录",
+                "source": "目标电商 App 商品详情页 → 最近购买 → 按色号筛选 → 购买记录",
             }
         else:
             sell_100 = {
@@ -447,7 +447,7 @@ def collect_one_variant(d: AppDriver, run_dir: Path, tag: str, code: str | None,
         "variant_sales_label_raw": sales_label,
         "variant_sales_count": sales_count,
         "current_price": {"value": price, "currency": "CNY",
-                          "source": f"得物 App 系列弹窗按销量排序卡片展示价（{price_text or name}）",
+                          "source": f"目标电商 App 系列弹窗按销量排序卡片展示价（{price_text or name}）",
                           "captured_at": now_iso()} if price is not None else None,
         "evidence": {},
         "sell_100_time": {"value": None, "unit": None, "method": "unavailable"},
@@ -513,7 +513,7 @@ def collect_one_variant(d: AppDriver, run_dir: Path, tag: str, code: str | None,
     # 否则弹层停在「全部」混合口径，不能当作细分 SKU 的走势。
     if picked and chart["points"]:
         out["price_history"] = chart["points"]
-        out["price_history_source"] = ("得物 App「最近购买」按色号筛选后的近 90 天价格趋势折线"
+        out["price_history_source"] = ("目标电商 App「最近购买」按色号筛选后的近 90 天价格趋势折线"
                                        "（显式选中『90天』，按坐标轴刻度数字化，误差约 ±1~3 元）")
         out["price_history_note"] = None
     else:
@@ -532,7 +532,7 @@ def collect_one_variant(d: AppDriver, run_dir: Path, tag: str, code: str | None,
     if not out.get("current_price") and out.get("lowest_ask_price") is not None:
         out["current_price"] = {
             "value": out["lowest_ask_price"], "currency": "CNY", "price_type": "lowest_ask",
-            "source": (f"得物 App「最近购买」趋势区最低出价（¥{out['lowest_ask_price']:g}；"
+            "source": (f"目标电商 App「最近购买」趋势区最低出价（¥{out['lowest_ask_price']:g}；"
                        "细分卡片/详情显示缺货 ¥-- 时的当前最低在卖报价）"),
             "captured_at": now_iso(),
         }
@@ -641,7 +641,7 @@ def run_variant_collection(brand: str, top: int = 10, variants_per_product: int 
                     "size": vc.get("size"),
                     "current_price": det.get("current_price") or (
                         {"value": vc["price"], "currency": "CNY",
-                         "source": f"得物系列弹窗按销量排序卡片（{vc.get('price_text','')}）",
+                         "source": f"目标 App 系列弹窗按销量排序卡片（{vc.get('price_text','')}）",
                          "captured_at": now_iso()} if vc.get("price") is not None else None),
                     "avg_transaction_price": det.get("avg_transaction_price"),
                     "lowest_ask_price": det.get("lowest_ask_price"),
@@ -680,11 +680,11 @@ def run_variant_collection(brand: str, top: int = 10, variants_per_product: int 
             "brand": brand,
             "collected_at": now_iso(),
             "granularity": "variant（细分 SKU / 色号 / 规格）",
-            "source_app": "得物 Mac 版 /Applications/DUApp.app (com.siwuai.duapp v6.7.1)",
+            "source_app": "目标电商 App Mac 客户端 (com.siwuai.duapp)",
             "method": "macOS GUI RPA（CGEvent + Apple Vision 中文 OCR + 价格曲线像素数字化）",
-            "ranking": "得物品牌搜索「销量」排序前 %d 个商品，每个商品在系列弹窗内按「销量」排序取前 %d 个细分 SKU" % (top, variants_per_product),
+            "ranking": "目标 App 品牌搜索「销量」排序前 %d 个商品，每个商品在系列弹窗内按「销量」排序取前 %d 个细分 SKU" % (top, variants_per_product),
             "sell_100_definition": "「最近购买」按细分色号筛选后，明确标注『仅展示最近100条购买记录』，第100条真实成交的相对时间",
-            "no_fabrication_policy": "所有数值来自得物 App 真实界面或附可点击来源的公开网页；无法核实的字段保持 null/未获取",
+            "no_fabrication_policy": "所有数值来自目标电商 App 真实界面或附可点击来源的公开网页；无法核实的字段保持 null/未获取",
             "run_dir": str(run_dir),
         },
         "skus": all_variants,

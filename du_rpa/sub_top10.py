@@ -1,6 +1,6 @@
 """Collect the top-10 sub-SKUs (by 销量) inside each of the brand's top-10 products.
 
-The Dewu series popup shows 4 columns × ~2.5 rows of sub-SKUs at a time, sorted
+The target app series popup shows 4 columns × ~2.5 rows of sub-SKUs at a time, sorted
 by 销量 after tapping the 销量 tab. Scrolling the popup by ~240 px advances it by
 ~224 px (slightly less than one 276 px card row), so consecutive screens overlap
 by roughly one row; deduplicating screen parses in scroll order therefore yields
@@ -416,7 +416,7 @@ def _make_record(parent_rank: int, parent: dict[str, Any], vi: int,
             "color": det.get("color"),
             "size": det.get("size"),
             "available_sizes": det.get("available_sizes", []),
-            "variant_sales_note": ("得物服装系列弹窗细分卡片仅展示颜色/花样与价格，不显示『x人付款』数值；"
+            "variant_sales_note": ("目标 App 服装系列弹窗细分卡片仅展示颜色/花样与价格，不显示『x人付款』数值；"
                                    "按『销量』排序后的卡片序号即为该系列细分销量排名（不估算销量数字）。"),
             "size_selection_note": det.get("size_selection_note"),
         })
@@ -425,7 +425,7 @@ def _make_record(parent_rank: int, parent: dict[str, Any], vi: int,
     if base["current_price"] is None and card.get("price") is not None:
         base["current_price"] = {
             "value": card["price"], "currency": "CNY",
-            "source": f"得物系列弹窗按销量排序卡片（{card.get('price_text','')}）",
+            "source": f"目标 App 系列弹窗按销量排序卡片（{card.get('price_text','')}）",
             "captured_at": now_iso(),
         }
     return base
@@ -563,7 +563,7 @@ def augment_brand(brand: str, category: str, max_variants: int = 10, top: int = 
     for i, s in enumerate(raw["skus"]):
         s["rank"] = i + 1
     raw["meta"]["ranking"] = (
-        f"得物品牌搜索「销量」排序前 {top} 个商品，每个商品在系列弹窗内按「销量」排序取前 {max_variants} 个细分 SKU"
+        f"目标 App 品牌搜索「销量」排序前 {top} 个商品，每个商品在系列弹窗内按「销量」排序取前 {max_variants} 个细分 SKU"
         + ("（服装精确到颜色×尺码）" if category == "apparel" else "（美妆精确到色号/规格）")
     )
     raw["meta"]["sub_top10_collected_at"] = now_iso()

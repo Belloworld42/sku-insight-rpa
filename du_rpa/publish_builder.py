@@ -17,7 +17,7 @@ NOTICE = (
     '<div style="background:#fff8e8;border:1px solid #f0d9a8;border-radius:10px;'
     'padding:9px 14px;margin:0 0 14px;font-size:12px;color:#7a5a12">'
     '外网分享版：可浏览、筛选、排序、放大证据与导出 CSV；'
-    '启动新品牌采集与联网核验专柜价需在本机得物 App 上运行 RPA 控制台。</div>\n'
+    '启动新品牌采集与联网核验专柜价需在本机目标电商 App 上运行 RPA 控制台。</div>\n'
 )
 CONSOLE_SPLIT = "/* ---------- RPA console ---------- */"
 

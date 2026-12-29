@@ -1,4 +1,4 @@
-"""Dewu apparel (color/pattern × size) variant-level RPA collector.
+"""Target apparel (color/pattern × size) variant-level RPA collector.
 
 Verified app display logic on 巴塔哥尼亚 / Patagonia (2026-12-24, DUApp v6.7.1):
 1. Brand search sorted by 销量 -> product cards (SPU level), same as cosmetics.
@@ -58,7 +58,7 @@ BRAND_ALIASES = {
 }
 PROMO_TITLE_WORDS = ("多款可选", "送礼物", "好评榜", "热卖榜")
 SALES_NOTE = (
-    "得物服装系列弹窗细分卡片仅展示颜色/花样与价格，不显示『x人付款』数值；"
+    "目标 App 服装系列弹窗细分卡片仅展示颜色/花样与价格，不显示『x人付款』数值；"
     "按『销量』排序后的第 1 张卡片即为该系列细分销量第 1 名（不估算销量数字）。"
 )
 
@@ -294,7 +294,7 @@ def _sheet_open_ok(items: list[OcrItem]) -> bool:
     still open and its horizontal scroll position must be preserved.
     """
     blob = " ".join(i.text for i in items)
-    if any(k in blob for k in ("得物价格趋势", "仅展示最近100条", "鉴别记录", "购买记录")):
+    if any(k in blob for k in ("价格趋势", "仅展示最近100条", "鉴别记录", "购买记录")):
         return True
     return (any("最近购买" in i.text and i.y < 430 for i in items)
             and any("商家竞价" in i.text or i.text.strip() == "全部" for i in items))
@@ -414,7 +414,7 @@ def _pick_color_and_size(d: AppDriver, color_name: str, tag: str,
     if not select_size:
         out["chip_shot"] = str(d.last_shot)
         return out
-    # Dewu lists size chips in hot-selling order; skip cold/out-of-stock sizes
+    # The target app lists size chips in hot-selling order; skip cold/out-of-stock sizes
     # that have no recent transactions before locking onto the target SKU.
     for idx, pick in enumerate(chips[:4]):
         d.click(pick["x"] + 60, 482, pause=0.65)
@@ -436,9 +436,9 @@ def _scroll_sheet_top(d: AppDriver, tag: str) -> list[dict[str, str]]:
         items = d.last_items or []
         chips = _sheet_chips(items)
         if chips and any(k in " ".join(i.text for i in items)
-                         for k in ("得物价格趋势", "购买记录", "仅展示最近100条")):
+                         for k in ("价格趋势", "购买记录", "仅展示最近100条")):
             return chips
-        # Short drag: a long downward pull dismisses the bottom sheet on Dewu.
+        # Short drag: a long downward pull dismisses the bottom sheet on the target app.
         d.drag(1000, 850, 1000, 1150, steps=14)
         time.sleep(0.25)
         d.see(f"{tag}_scrolltop", retries=1)
@@ -582,7 +582,7 @@ def _collect_one_filtered_chip(d: AppDriver, tag: str, chip: dict[str, str],
     if size_price is not None:
         out["current_price"] = {
             "value": size_price, "currency": "CNY",
-            "source": size_price_note or "得物 App「立即购买」规格面板该颜色×尺码展示价",
+            "source": size_price_note or "目标电商 App「立即购买」规格面板该颜色×尺码展示价",
             "captured_at": now_iso(),
         }
         out["detail_selected_price"] = live_price
@@ -593,13 +593,13 @@ def _collect_one_filtered_chip(d: AppDriver, tag: str, chip: dict[str, str],
     elif live_price is not None:
         out["current_price"] = {
             "value": live_price, "currency": "CNY",
-            "source": f"得物 App「最近购买」选中该颜色×尺码后详情顶部展示价（{live_price_text}）",
+            "source": f"目标电商 App「最近购买」选中该颜色×尺码后详情顶部展示价（{live_price_text}）",
             "captured_at": now_iso(),
         }
     elif out.get("lowest_ask_price") is not None:
         out["current_price"] = {
             "value": out["lowest_ask_price"], "currency": "CNY", "price_type": "lowest_ask",
-            "source": (f"得物 App「最近购买」趋势区最低出价（¥{out['lowest_ask_price']:g}；"
+            "source": (f"目标电商 App「最近购买」趋势区最低出价（¥{out['lowest_ask_price']:g}；"
                        "细分卡片/详情显示缺货 ¥-- 时的当前最低在卖报价）"),
             "captured_at": now_iso(),
         }
@@ -647,7 +647,7 @@ def _collect_one_filtered_chip(d: AppDriver, tag: str, chip: dict[str, str],
     if chart["points"]:
         out["price_history"] = chart["points"]
         out["price_history_source"] = (
-            "得物 App「最近购买」按颜色×尺码筛选后的近 90 天价格趋势折线"
+            "目标电商 App「最近购买」按颜色×尺码筛选后的近 90 天价格趋势折线"
             "（显式选中『90天』，按坐标轴刻度数字化，误差约 ±1~3 元）")
         out["price_history_note"] = None
     else:
@@ -679,7 +679,7 @@ def collect_sizes_for_color(d: AppDriver, run_dir: Path, tag: str,
         "variant_sales_label_raw": "",
         "variant_sales_count": None,
         "current_price": {"value": price, "currency": "CNY",
-                          "source": f"得物 App 服装颜色卡片/详情页展示价（{price_text or color_price_text or color_name}；同色各尺码通常同价）",
+                          "source": f"目标电商 App 服装颜色卡片/详情页展示价（{price_text or color_price_text or color_name}；同色各尺码通常同价）",
                           "captured_at": now_iso()} if price is not None else None,
         "evidence": {},
         "available_sizes": [],
@@ -1040,7 +1040,7 @@ def collect_all_sizes_by_chip_scan(d: AppDriver, tag: str,
         detail_items = d.last_items
     def _price_note(sz: str) -> str:
         tail = "（规格面板显示 ¥--，该尺码暂缺货）" if size_prices.get(sz) is None else ""
-        return (f"得物 App「立即购买」规格面板 颜色『{color_name}』尺码 {sz} 独立展示价{tail}")
+        return (f"目标电商 App「立即购买」规格面板 颜色『{color_name}』尺码 {sz} 独立展示价{tail}")
     base: dict[str, Any] = {
         "category": "apparel",
         "gender": detect_gender(detail_title) or detect_gender(parent_title),
@@ -1213,7 +1213,7 @@ def collect_one_apparel_variant(d: AppDriver, run_dir: Path, tag: str,
         "variant_sales_label_raw": "",
         "variant_sales_count": None,
         "current_price": {"value": price, "currency": "CNY",
-                          "source": f"得物 App 服装颜色卡片/详情页展示价（{price_text or color_price_text or color_name}；同色各尺码通常同价）",
+                          "source": f"目标电商 App 服装颜色卡片/详情页展示价（{price_text or color_price_text or color_name}；同色各尺码通常同价）",
                           "captured_at": now_iso()} if price is not None else None,
         "evidence": {},
         "sell_100_time": {"value": None, "unit": None, "method": "unavailable"},
@@ -1259,7 +1259,7 @@ def collect_one_apparel_variant(d: AppDriver, run_dir: Path, tag: str,
     if picked_chip and chart["points"]:
         out["price_history"] = chart["points"]
         out["price_history_source"] = (
-            "得物 App「最近购买」按颜色×尺码筛选后的近 90 天价格趋势折线"
+            "目标电商 App「最近购买」按颜色×尺码筛选后的近 90 天价格趋势折线"
             "（显式选中『90天』，按坐标轴刻度数字化，误差约 ±1~3 元）")
         out["price_history_note"] = None
     else:
@@ -1278,7 +1278,7 @@ def collect_one_apparel_variant(d: AppDriver, run_dir: Path, tag: str,
     if not out.get("current_price") and out.get("lowest_ask_price") is not None:
         out["current_price"] = {
             "value": out["lowest_ask_price"], "currency": "CNY", "price_type": "lowest_ask",
-            "source": (f"得物 App「最近购买」趋势区最低出价（¥{out['lowest_ask_price']:g}；"
+            "source": (f"目标电商 App「最近购买」趋势区最低出价（¥{out['lowest_ask_price']:g}；"
                        "细分卡片/详情显示缺货 ¥-- 时的当前最低在卖报价）"),
             "captured_at": now_iso(),
         }
@@ -1500,13 +1500,13 @@ def run_apparel_collection(brand: str, top: int = 10, variants_per_product: int 
             "category": "apparel",
             "collected_at": now_iso(),
             "granularity": "颜色/花样 × 尺码（服装细分 SKU）",
-            "source_app": "得物 Mac 版 /Applications/DUApp.app (com.siwuai.duapp v6.7.1)",
+            "source_app": "目标电商 App Mac 客户端 (com.siwuai.duapp)",
             "method": "macOS GUI RPA（CGEvent + Apple Vision 中文 OCR + 价格曲线像素数字化）",
-            "ranking": (f"得物品牌搜索「销量」排序前 {top} 个商品，每个取系列销量前 {variants_per_product} 个颜色/花样，"
+            "ranking": (f"目标 App 品牌搜索「销量」排序前 {top} 个商品，每个取系列销量前 {variants_per_product} 个颜色/花样，"
                         + ("逐个遍历该颜色全部尺码芯片（颜色×尺码每条独立采集）" if all_sizes
                            else "每色仅取热卖尺码第 1 名")),
             "sell_100_definition": "「最近购买」按颜色×尺码筛选后，明确标注『仅展示最近100条购买记录』，第100条真实成交的相对时间",
-            "no_fabrication_policy": "所有数值来自得物 App 真实界面；无法核实的字段保持 null/未获取",
+            "no_fabrication_policy": "所有数值来自目标电商 App 真实界面；无法核实的字段保持 null/未获取",
             "run_dir": str(run_dir),
             "max_minutes": max_minutes,
             "budget_exceeded": budget_exceeded,

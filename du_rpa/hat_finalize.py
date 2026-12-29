@@ -11,7 +11,7 @@ from .dashboard import build_dashboard
 
 HAT_DIR = ROOT / "runs" / "pat_hat_collect"
 SALES_NOTE = (
-    "得物「请选择不同款式」弹窗按『销量』排序后，细分颜色卡片直接展示『x人付款』数值；"
+    "目标 App「请选择不同款式」弹窗按『销量』排序后，细分颜色卡片直接展示『x人付款』数值；"
     "本项取销量排序第 1 张卡片（黑色 ¥195，4000+人付款）。"
 )
 
@@ -56,7 +56,7 @@ def main() -> None:
             "filter_applied": True,
             "current_price": {
                 "value": res["current_price"], "currency": "CNY",
-                "source": "得物 App「请选择不同款式」弹窗按销量排序第 1 张卡片展示价（黑色 ¥195）",
+                "source": "目标电商 App「请选择不同款式」弹窗按销量排序第 1 张卡片展示价（黑色 ¥195）",
                 "captured_at": now_iso(),
             },
             "avg_transaction_price": res["avg_transaction_price"],
@@ -66,7 +66,7 @@ def main() -> None:
             "timeline_tail": res["timeline_tail"],
             "timeline_samples": res["timeline_samples"],
             "price_history": res["price_history"],
-            "price_history_source": "得物 App「最近购买」按『黑色-OS』筛选后的 90 天价格趋势折线（按坐标轴刻度数字化，误差约 ±1~3 元）",
+            "price_history_source": "目标电商 App「最近购买」按『黑色-OS』筛选后的 90 天价格趋势折线（按坐标轴刻度数字化，误差约 ±1~3 元）",
             "chart_calibration": res["chart_calibration"],
             "evidence": res["evidence"],
             "size_selection_note": "该商品为针织帽均码，规格 chips 为『颜色-OS』，无尺码细分。",
@@ -76,13 +76,13 @@ def main() -> None:
 
     meta = raw["meta"]
     meta["data_quality_note"] = (
-        "服装类实测：得物「巴塔哥尼亚」销量前 10 网格中 7 个为该品牌有效商品（另 3 个为多款可选/榜单推广位），"
+        "服装类实测：目标 App「巴塔哥尼亚」销量前 10 网格中 7 个为该品牌有效商品（另 3 个为多款可选/榜单推广位），"
         "7 个全部采集完成：#1~#6 为颜色×尺码服装，#7 为「再生聚酯 情侣绒线帽」颜色-OS 均码"
         "（款式弹窗入口与其他服装不同，已单独适配；该弹窗按销量排序后显示『x人付款』细分销量 4000+人付款）。"
         "已加入品牌与母商品双重校验，防止串品；前 6 条服装弹窗不展示细分销量数字，如实标注并给出系列销量排序位次。"
     )
     meta["ranking"] = (
-        "得物品牌搜索「销量」排序前 10 个商品中的有效品牌商品，每个取系列/款式销量排序第 1 的细分 SKU；"
+        "目标 App 品牌搜索「销量」排序前 10 个商品中的有效品牌商品，每个取系列/款式销量排序第 1 的细分 SKU；"
         "服装精确到颜色×尺码，绒线帽等均码商品精确到颜色-OS。"
     )
     ev_runs = meta.setdefault("evidence_runs", [])

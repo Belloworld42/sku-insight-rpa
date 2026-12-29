@@ -1,6 +1,6 @@
 """Targeted live diagnosis of missing price-trend charts.
 
-Drives the real Dewu app for specified parent ranks, captures each chart tab /
+Drives the real target app for specified parent ranks, captures each chart tab /
 spec-filter state, and digitizes real teal trend-line pixels. Never invents data.
 """
 from __future__ import annotations

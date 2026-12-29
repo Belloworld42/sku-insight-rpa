@@ -36,7 +36,7 @@ def patch(data_path: Path | None = None, diag_path: Path | None = None) -> dict[
             continue
         s["price_history"] = state["points"]
         s["price_history_source"] = (
-            f"得物 App「最近购买」按 {cap} 容量筛选后的「90天」价格趋势折线"
+            f"目标电商 App「最近购买」按 {cap} 容量筛选后的「90天」价格趋势折线"
             f"（{now_iso()} 实机复测数字化，按坐标轴线性校准，误差约 ±1~3 元）"
         )
         s["chart_calibration"] = {
@@ -69,7 +69,7 @@ def patch(data_path: Path | None = None, diag_path: Path | None = None) -> dict[
         s7["price_history_source"] = None
         s7["price_history_note"] = (
             "该色号（#009 玫瑰豆沙）在「最近购买」按色号筛选后的 90 天价格趋势图未绘制青色折线，"
-            "且『最低出价/想要人数』为空，属得物 App 侧无足够成交数据；"
+            "且『最低出价/想要人数』为空，属目标电商 App 侧无足够成交数据；"
             "未筛选时的全色号混合折线口径不同，未用于替代（不估算）。"
         )
         ev7 = s7.setdefault("evidence", {})

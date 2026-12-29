@@ -20,7 +20,7 @@ Manual usage:
     python3 -m du_rpa.cleanup_runs --apply    # convert + clean
     python3 -m du_rpa.cleanup_runs --apply --no-webp
 
-Set DEWU_NO_AUTO_CLEANUP=1 to disable the automatic hook temporarily.
+Set NO_AUTO_CLEANUP=1 to disable the automatic hook temporarily.
 """
 from __future__ import annotations
 
@@ -261,7 +261,7 @@ def _verify_evidence(names: set[str], expected_paths: list[Path]) -> int:
 def auto_cleanup(apply: bool = True, convert_webp: bool = True,
                  verbose: bool = True, delete: bool = True) -> dict:
     """Evidence-safe cleanup hook; safe to call on every data rebuild."""
-    if os.environ.get("DEWU_NO_AUTO_CLEANUP") == "1":
+    if os.environ.get("NO_AUTO_CLEANUP") == "1":
         return {"skipped": "disabled_by_env"}
     RUNS.mkdir(parents=True, exist_ok=True)
     try:

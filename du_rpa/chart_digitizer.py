@@ -1,4 +1,4 @@
-"""Digitize the price-history line plotted in Dewu's 得物价格趋势 chart.
+"""Digitize the price-history line plotted in the target app's 价格趋势 chart.
 
 Calibrates y (price) and x (date) from OCR'd axis tick labels, then samples the
 actual teal trend line pixels from the screenshot. The output is real app data
@@ -33,7 +33,7 @@ def _linear_fit(pairs: list[tuple[float, float]]) -> tuple[float, float]:
 def _drop_y_outliers(y_ticks: list[tuple[float, float]]) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
     """Remove OCR-garbled y-axis tick labels using linear consistency.
 
-    Dewu's y-axis ticks are evenly spaced in price; a misread digit (e.g. 268 -> 2268)
+    The target app's y-axis ticks are evenly spaced in price; a misread digit (e.g. 268 -> 2268)
     would otherwise skew the linear fit by hundreds of CNY. Keep dropping the single
     worst residual only while it clearly exceeds the median tick step.
     """
@@ -138,7 +138,7 @@ def digitize(img_path: Path, items: list[OcrItem], ref_year: int,
     return {
         "points": points,
         "status": "digitized",
-        "method": ("从得物 App「得物价格趋势」折线图真实像素数字化提取，按真实 y 轴刻度与"
+        "method": ("从目标电商 App「价格趋势」折线图真实像素数字化提取，按真实 y 轴刻度与"
                    + ("90 天窗口首尾" if x_from_window else "x 轴日期刻度")
                    + "线性校准（误差约 ±1~3 元）"),
         "y_axis": [{"label": p, "py": y} for y, p in y_ticks],

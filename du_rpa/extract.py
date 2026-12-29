@@ -1,4 +1,4 @@
-"""Parsing helpers for OCR text coming from the Dewu app. Never invents values."""
+"""Parsing helpers for OCR text coming from the target app. Never invents values."""
 from __future__ import annotations
 
 import re
@@ -62,6 +62,6 @@ def derive_time_for_100(sales_count: int | None, sales_window_days: float | None
         "value": round(val, 2),
         "unit": unit,
         "method": "derived",
-        "formula": f"100 ÷ {sales_count} × {sales_window_days}天 = {days:.2f}天（基于得物展示：{raw_label or ''}）",
+        "formula": f"100 ÷ {sales_count} × {sales_window_days}天 = {days:.2f}天（基于目标 App 展示：{raw_label or ''}）",
         "raw_fields": [raw_label] if raw_label else [],
     }

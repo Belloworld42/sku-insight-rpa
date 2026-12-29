@@ -143,7 +143,7 @@ def gui_recover_prices(
                 r["current_price"] = {
                     "value": price_by_size[sz],
                     "currency": "CNY",
-                    "source": f"得物 App「立即购买」规格面板 颜色『{got.get('selected_color') or col}』尺码 {r.get('size')} 独立展示价",
+                    "source": f"目标电商 App「立即购买」规格面板 颜色『{got.get('selected_color') or col}』尺码 {r.get('size')} 独立展示价",
                     "captured_at": datetime.now().astimezone().isoformat(timespec="seconds"),
                 }
                 r.pop("current_price_note", None)

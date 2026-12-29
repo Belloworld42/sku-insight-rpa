@@ -46,7 +46,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>得物细分 SKU 情报台 · 多品牌 RPA 控制台</title>
+<title>细分 SKU 情报台 · 多品牌 RPA 控制台</title>
 <style>
 :root{
   --bg:#f5f6f8; --panel:#ffffff; --line:#e5e8ee; --text:#1b2230; --muted:#6b7688;
@@ -160,8 +160,8 @@ svg text{fill:#6b7688;font-size:11px}
 <div class="wrap">
   <header>
     <div>
-      <div style="display:flex;align-items:center;gap:10px"><h1>得物细分 SKU 情报台</h1><span class="badge">多品牌 · RPA 控制台</span></div>
-      <div class="sub">粒度：色号 / 颜色×尺码级细分 SKU · 得物 App 真实界面采集 + 联网公开专柜价格检索 · 未获取项如实留空</div>
+      <div style="display:flex;align-items:center;gap:10px"><h1>细分 SKU 情报台</h1><span class="badge">多品牌 · RPA 控制台</span></div>
+      <div class="sub">粒度：色号 / 颜色×尺码级细分 SKU · 目标电商 App 真实界面采集 + 联网公开专柜价格检索 · 未获取项如实留空</div>
     </div>
     <div class="meta" id="metaBox"></div>
   </header>
@@ -196,7 +196,7 @@ svg text{fill:#6b7688;font-size:11px}
     </div>
     <table>
       <thead><tr>
-        <th style="width:76px">细分主图</th><th>#</th><th>所属商品（销量榜）</th><th>细分 SKU / 色号·尺码</th><th>细分销量（得物原始展示）</th>
+        <th style="width:76px">细分主图</th><th>#</th><th>所属商品（销量榜）</th><th>细分 SKU / 色号·尺码</th><th>细分销量（目标 App 原始展示）</th>
         <th>卖出 100 件所需时间</th><th>当前价格</th><th>近 90 天历史价格走势</th><th>日本专柜</th><th>韩国专柜</th><th>中国香港专柜</th>
       </tr></thead>
       <tbody id="rows"></tbody>
@@ -207,7 +207,7 @@ svg text{fill:#6b7688;font-size:11px}
   <section class="view" id="view-rpa">
     <div class="hintbox" id="offlineHint" style="display:none">
       当前以本地文件方式打开，数据浏览可用；要启动/管理 RPA 采集，请先在终端运行
-      <code>cd /Users/wayne/WorkBuddy/2026-12-24-08-13-17/dewu-rpa &amp;&amp; python3 server.py</code>，
+      <code>cd &lt;项目目录&gt; &amp;&amp; python3 server.py</code>，
       然后访问 <code>http://127.0.0.1:8765/</code>。
     </div>
     <div class="panel">
@@ -218,7 +218,7 @@ svg text{fill:#6b7688;font-size:11px}
     <div class="panel">
       <h3>录入新品牌</h3>
       <div class="formrow">
-        <div class="field"><span>品牌名称（得物搜索词）</span><input id="bName" placeholder="如：Nike / 始祖鸟 / 花西子"/></div>
+        <div class="field"><span>品牌名称（目标 App 搜索词）</span><input id="bName" placeholder="如：Nike / 始祖鸟 / 花西子"/></div>
         <div class="field"><span>类目采集逻辑</span><select id="bCategory">
           <option value="auto">自动识别</option>
           <option value="cosmetics">美妆 / 色号维度</option>
@@ -229,7 +229,7 @@ svg text{fill:#6b7688;font-size:11px}
         <button class="primary" id="addBrand">添加品牌</button>
       </div>
       <div id="addFeedback" style="margin-top:10px;font-size:13px;min-height:18px"></div>
-      <div class="sub" style="margin-top:10px">美妆走「色号」筛选链路；服装走「颜色/花样 × 尺码」两级筛选链路；采集完成后自动联网核验日本/韩国/中国香港专柜价（无真实来源则留空），并对当前价/走势缺失项做有预算上限的定向重采（最多 8 条 / 180 秒，单条仅重试一次）。多个品牌按顺序排队，得物 App 同一时间只能执行一个任务。</div>
+      <div class="sub" style="margin-top:10px">美妆走「色号」筛选链路；服装走「颜色/花样 × 尺码」两级筛选链路；采集完成后自动联网核验日本/韩国/中国香港专柜价（无真实来源则留空），并对当前价/走势缺失项做有预算上限的定向重采（最多 8 条 / 180 秒，单条仅重试一次）。多个品牌按顺序排队，目标电商 App 同一时间只能执行一个任务。</div>
     </div>
     <div class="panel">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
@@ -371,7 +371,7 @@ function render(){
   document.querySelectorAll('#rows img.rowthumb').forEach(img=>img.onclick=e=>{
     e.stopPropagation();
     document.getElementById('lbImg').src=img.dataset.full;
-    document.getElementById('lbCap').textContent=img.alt+' · 得物 App 真实截图裁剪（点击空白处关闭）';
+    document.getElementById('lbCap').textContent=img.alt+' · 目标电商 App 真实截图裁剪（点击空白处关闭）';
     document.getElementById('lightbox').classList.add('show');
   });
 }
@@ -436,9 +436,9 @@ function openDetail(rank){
         <div class="note">所有价格均附可点击来源链接；未检索到可信来源时保持「未获取」，不做估算或填充。</div>
       </div>
     </div>
-    <div class="card"><h3>该细分 SKU 近 90 天历史价格走势（得物 App 筛选细分后采集）</h3>${lineChart(s.price_history)}
+    <div class="card"><h3>该细分 SKU 近 90 天历史价格走势（目标电商 App 筛选细分后采集）</h3>${lineChart(s.price_history)}
       ${s.price_history_note?`<div class="note" style="color:#c97a00">${esc(s.price_history_note)}</div>`:''}
-      <div class="legend"><span><i class="dot" style="background:#d5304a"></i>得物价格</span>
+      <div class="legend"><span><i class="dot" style="background:#d5304a"></i>目标 App 价格</span>
       <span>成交均价：${s.avg_transaction_price!=null?'¥'+fmt(s.avg_transaction_price,2):'—'} · 想要人数：${fmt(s.want_count)}</span>
       <span>数据来源：${esc(s.price_history_source||'—')}</span></div></div>
     <div class="card"><h3>最近真实成交样本（购买记录原始 OCR）</h3>${sampleHtml}</div>
@@ -469,7 +469,7 @@ document.getElementById('export').onclick=()=>{
   }
   const blob=new Blob(['\ufeff'+rows.join('\n')],{type:'text/csv;charset=utf-8'});
   const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
-  a.download=`得物细分SKU_${META.brand||CURRENT_BRAND}_${(META.collected_at||'').slice(0,10)}.csv`; a.click();
+  a.download=`细分SKU_${META.brand||CURRENT_BRAND}_${(META.collected_at||'').slice(0,10)}.csv`; a.click();
 };
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
   document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
@@ -479,7 +479,7 @@ document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
 /* ---------- RPA console ---------- */
 const API_BASE = (location.protocol.indexOf('http') === 0 && location.port === '8765')
   ? location.origin : 'http://127.0.0.1:8765';
-const LS_BRANDS = 'dewu_rpa_offline_brands_v1';
+const LS_BRANDS = 'sku_rpa_offline_brands_v1';
 const api = (p, opts={}) => {
   const {timeoutMs=8000, ...rest} = opts || {};
   const ctrl = new AbortController();
@@ -547,7 +547,7 @@ function startRun(list){
   const items = (list||[]).filter(b=>b&&b.name);
   if(!items.length) return alert('请先勾选或添加要采集的品牌');
   if(!ONLINE){
-    return alert('当前未连接本地 RPA 服务（127.0.0.1:8765），无法启动采集。\n请打开在线控制台：' + API_BASE + '/\n或在 dewu-rpa 目录终端运行：python3 server.py');
+    return alert('当前未连接本地 RPA 服务（127.0.0.1:8765），无法启动采集。\n请打开在线控制台：' + API_BASE + '/\n或在项目目录终端运行：python3 server.py');
   }
   return api('/run',{method:'POST',body:JSON.stringify({brands:items})})
     .then(r=>{ refreshState(); setFeedback('已加入采集队列：' + (r.queued||[]).join('、')); })
@@ -582,7 +582,7 @@ function renderOffline(){
   document.getElementById('offlineHint').innerHTML =
     `当前未连接本地 RPA 服务，处于离线查看模式（品牌可临时录入，但不能启动 GUI 采集）。<br>
      已启动服务时可 <a href="${API_BASE}/" target="_blank" style="color:var(--blue)">点此打开在线控制台 ${API_BASE}/ ↗</a>；
-     若服务未启动，请在终端运行 <code>cd /Users/wayne/WorkBuddy/2026-12-24-08-13-17/dewu-rpa &amp;&amp; python3 server.py</code>。
+     若服务未启动，请在终端运行 <code>cd &lt;项目目录&gt; &amp;&amp; python3 server.py</code>。
      <button id="retryApi" style="margin-left:10px;padding:4px 10px">重新连接</button>`;
   const rb=document.getElementById('retryApi'); if(rb) rb.onclick=()=>probeBackend(true);
   document.getElementById('statusGrid').innerHTML =

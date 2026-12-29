@@ -535,7 +535,7 @@ def recover_single_size_hat_prices(data_path: Path | None = None) -> int:
         r["current_price"] = {
             "value": found[col],
             "currency": "CNY",
-            "source": f"得物 App 系列弹窗（销量排序）该颜色卡片展示价；绒线帽仅 OS 均码，颜色卡片价即该颜色×OS 独立 SKU 价（颜色『{col}』）",
+            "source": f"目标电商 App 系列弹窗（销量排序）该颜色卡片展示价；绒线帽仅 OS 均码，颜色卡片价即该颜色×OS 独立 SKU 价（颜色『{col}』）",
             "captured_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         }
         r.pop("current_price_note", None)

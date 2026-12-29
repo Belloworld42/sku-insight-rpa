@@ -1,4 +1,4 @@
-# AGENTS.md — dewu-rpa
+# AGENTS.md — sku-insight-rpa
 
 本文件是仓库级工作约定，任何 AI 编码助手/代理在本仓库改动前必须阅读并遵守。
 
@@ -16,13 +16,13 @@
 - **Git 只管理代码，不管理运行产出的数据**：`data/` 整个目录（原始/收敛 JSON、CSV、海外核验来源、运行时品牌配置 `brands.json`、缩略图）、`runs/`（GUI 截图与断点，已自动转 WebP 归档）、`index.html` 与 `*_variant_data_report.html`（可重建看板）、`__pycache__` 一律只留本地，不提交、不推送；默认品牌定义在 `du_rpa/dashboard.py` 的 `DEFAULT_BRANDS`。
 - 采集产物由 RPA 在本地生成，仓库克隆后运行采集即可重建；发现历史中误入库的数据文件时应从索引和 git 历史中清除。
 - 每次改动后运行基本校验：`python3 -m py_compile du_rpa/*.py run.py server.py`；若重建 HTML，抽取内嵌 `<script>` 用 `node --check` 校验；核对 JSON 与 CSV 条数一致、CSV 不含 `purchase_records_label_raw` 列。
-- **runs/ 自动空间治理与 WebP 证据库**：截图仅作真实证据与审计溯源，**每次重跑数据/重建看板时自动清理，不需要人工发指令**——`build_dashboard()` 开头调用 `du_rpa.cleanup_runs.auto_cleanup()`，先将被引用 PNG/JPG 原位转为 WebP（quality 85）并同步改写 `data/`、`runs/` JSON/日志与 HTML 中的图片引用，再以硬链接镜像到 `runs/evidence/`，校验证据库完好后分批删除被替代的 PNG 与所有未被引用的截图；JSON / 日志 / 审计文件永不删除，报告写入 `runs/cleanup_report_*.json`（须核对 `broken_evidence_links_after=0`），映射表在 `runs/evidence_webp_manifest.json`。手动可执行 `python3 -m du_rpa.cleanup_runs`（dry-run）或 `--apply`；临时关闭自动钩子设置 `DEWU_NO_AUTO_CLEANUP=1`。`ui_builder._resolve_evidence_path()` 提供 WebP/evidence 回退查找，保证旧 `.png` 引用也不会静默丢图。
+- **runs/ 自动空间治理与 WebP 证据库**：截图仅作真实证据与审计溯源，**每次重跑数据/重建看板时自动清理，不需要人工发指令**——`build_dashboard()` 开头调用 `du_rpa.cleanup_runs.auto_cleanup()`，先将被引用 PNG/JPG 原位转为 WebP（quality 85）并同步改写 `data/`、`runs/` JSON/日志与 HTML 中的图片引用，再以硬链接镜像到 `runs/evidence/`，校验证据库完好后分批删除被替代的 PNG 与所有未被引用的截图；JSON / 日志 / 审计文件永不删除，报告写入 `runs/cleanup_report_*.json`（须核对 `broken_evidence_links_after=0`），映射表在 `runs/evidence_webp_manifest.json`。手动可执行 `python3 -m du_rpa.cleanup_runs`（dry-run）或 `--apply`；临时关闭自动钩子设置 `NO_AUTO_CLEANUP=1`。`ui_builder._resolve_evidence_path()` 提供 WebP/evidence 回退查找，保证旧 `.png` 引用也不会静默丢图。
 
 - **重写 git 历史前必须先备份本地 `data/`**：`git filter-branch` 等命令会重建工作树并可能误删被忽略的本地数据；执行前把 `data/` 完整复制到工作区外的备份目录，执行后逐项核对 `data/` 文件完好并必要时恢复。
 
 ## 2. 数据真实性红线（不可违反）
 
-- 所有当前价、发售价、最低出价、成交均价、价格走势、细分销量、「卖出 100 件耗时」必须来自真实得物 App GUI 截图/OCR 或联网核验来源；无法确认的字段保持 `null` / `unverified`，**严禁编造、插值或拿全规格值冒充细分值**。
+- 所有当前价、发售价、最低出价、成交均价、价格走势、细分销量、「卖出 100 件耗时」必须来自真实目标电商 App GUI 截图/OCR 或联网核验来源；无法确认的字段保持 `null` / `unverified`，**严禁编造、插值或拿全规格值冒充细分值**。
 - UI 与导出 CSV **不展示**全规格「购买记录（N万+）」累计数；该原始证据字段仅保留在 JSON 中供溯源。
 - 缺货细分若显示 `¥--`，可用趋势区真实「最低出价」回填，但必须在界面标注「最低出价 · 细分缺货」并同时保留最近成交价与发售价；连最低出价也为 `¥--` 时保持「未获取」。
 - 清洗/收敛数据时必须按真实截图逐条审计，审计依据可追溯，不得仅靠关键字猜删。
@@ -49,7 +49,7 @@
 ## 4. UI 与运行约定
 
 - 多品牌控制台同时支持 `http://127.0.0.1:8765/`、`file://` 与 WorkBuddy 预览面板打开；API 固定指向 `http://127.0.0.1:8765`（CORS 已开启），刷新/自动跳转逻辑见 `dashboard.py` 的 `probeBackend()` 与 `reloadFresh()`。
-- 启动 RPA 前确保得物 App 可激活、macOS 辅助功能权限已授权、Mac 未锁屏。
+- 启动 RPA 前确保目标电商 App 可激活、macOS 辅助功能权限已授权、Mac 未锁屏。
 - 列表前展示细分 SKU 主图并可点击放大；证据截图支持直接预览与 lightbox。
 - 所有列表与导出 CSV 默认按「卖出 100 件耗时：短 → 长」排序（无耗时的数据排末尾），可选切换其他排序。
 - 页首不展示「平均当前价」KPI；价格走势统一标注为「近 90 天历史价格走势」，仅写入显式选中「90天」且命中细分筛选的真实折线像素数字化结果。

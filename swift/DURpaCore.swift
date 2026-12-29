@@ -4,7 +4,7 @@ import CoreGraphics
 import Vision
 import ApplicationServices
 
-// DURpaCore: native macOS RPA primitives for driving the Dewu desktop (iOS-wrapper) app.
+// DURpaCore: native macOS RPA primitives for driving the target marketplace desktop (iOS-wrapper) app.
 // All coordinates use global display points with top-left origin (matching CGDisplayBounds / screencapture).
 
 func jsonOut(_ obj: Any) {

@@ -91,7 +91,7 @@ def backfill_prices(brand: str) -> dict[str, int]:
                 if det_price is not None:
                     s["current_price"] = {
                         "value": det_price, "currency": "CNY", "price_type": "detail",
-                        "source": f"得物 App 点击细分后详情页顶部展示价（{det_text}）",
+                        "source": f"目标电商 App 点击细分后详情页顶部展示价（{det_text}）",
                         "captured_at": s.get("captured_at") or now_iso(),
                     }
                     stats["current_price_from_detail"] += 1
@@ -99,7 +99,7 @@ def backfill_prices(brand: str) -> dict[str, int]:
                     ask = stats_merged["lowest_ask_price"]
                     s["current_price"] = {
                         "value": ask, "currency": "CNY", "price_type": "lowest_ask",
-                        "source": f"得物 App「最近购买」趋势区最低出价（¥{ask:g}；细分卡片显示 ¥-- / 缺货时的当前最低在卖报价）",
+                        "source": f"目标电商 App「最近购买」趋势区最低出价（¥{ask:g}；细分卡片显示 ¥-- / 缺货时的当前最低在卖报价）",
                         "captured_at": s.get("captured_at") or now_iso(),
                     }
                     stats["current_price_from_lowest_ask"] += 1

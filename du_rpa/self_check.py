@@ -138,7 +138,7 @@ def offline_recover(data: dict[str, Any], zoom_trend: bool = False) -> dict[str,
                 val = stats["lowest_ask_price"]
                 s["current_price"] = {
                     "value": val, "currency": "CNY", "price_type": "lowest_ask",
-                    "source": (f"得物 App 已存真实截图：趋势区最低出价（¥{val:g}；"
+                    "source": (f"目标电商 App 已存真实截图：趋势区最低出价（¥{val:g}；"
                                "命中细分筛选但该细分显示 ¥--/缺货，按 AGENTS.md 第 25 行约定回填，"
                                "非该细分成交价；最近成交价与发售价分别保留）"),
                     "captured_at": now_iso(),
@@ -175,7 +175,7 @@ def offline_recover(data: dict[str, Any], zoom_trend: bool = False) -> dict[str,
                         and max(p["price"] for p in pts) <= hi * 1.01):
                     s["price_history"] = pts
                     s["price_history_source"] = (
-                        "得物 App 已存真实截图近 90 天价格趋势折线（自检放大 OCR 补齐刻度并数字化）"
+                        "目标电商 App 已存真实截图近 90 天价格趋势折线（自检放大 OCR 补齐刻度并数字化）"
                     )
                     s["chart_calibration"] = {"y_axis": ya, "x_axis": dig.get("x_axis"),
                                               "dropped_y_ticks": dig.get("dropped_y_ticks")}

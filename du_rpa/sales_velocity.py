@@ -1,4 +1,4 @@
-"""Extract exact 'time to sell 100 units' from Dewu's 购买记录 (purchase timeline).
+"""Extract exact 'time to sell 100 units' from the target app's 购买记录 (purchase timeline).
 
 The app's product detail -> 最近购买 / 购买记录 panel lists real transactions with
 relative timestamps (e.g. 47秒前, 32分钟前, 1小时前, 2天前). The timestamp of the
@@ -112,5 +112,5 @@ def collect_timeline(d: AppDriver, target: int = 100, max_scrolls: int = 12,
         "collected_at": now_iso(),
         "row_count": len(all_rows),
         "rows": all_rows[:target],
-        "source": "得物 App 商品详情页 → 最近购买 → 购买记录（真实成交时间戳）",
+        "source": "目标电商 App 商品详情页 → 最近购买 → 购买记录（真实成交时间戳）",
     }

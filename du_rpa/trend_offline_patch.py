@@ -135,7 +135,7 @@ def patch_brand(brand: str, ranks: set[int] | None = None) -> dict[str, Any]:
             continue
         s["price_history"] = pts
         s["price_history_source"] = (
-            "得物 App「最近购买」弹层近 90 天价格趋势折线（放大 OCR 补齐 y 轴刻度后数字化，"
+            "目标电商 App「最近购买」弹层近 90 天价格趋势折线（放大 OCR 补齐 y 轴刻度后数字化，"
             "按坐标轴刻度校准，误差约 ±1~3 元；对已保存真实截图离线补回）"
         )
         s["chart_calibration"] = {

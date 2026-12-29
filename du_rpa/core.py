@@ -1,4 +1,4 @@
-"""Native macOS RPA primitives for the Dewu desktop app.
+"""Native macOS RPA primitives for the target marketplace desktop app.
 
 All data comes from real screenshots + Apple Vision OCR of the installed app.
 No synthetic values are ever produced.
@@ -74,14 +74,14 @@ class OcrItem:
 
 
 class AppDriver:
-    """Drives the Dewu window via screenshot + OCR + CGEvent."""
+    """Drives the target app window via screenshot + OCR + CGEvent."""
 
     def __init__(self, window: dict[str, Any] | None = None, run_dir: Path | None = None,
                  delay: float = 0.45):
         require_accessibility()
         self.window = window or find_window()
         if not self.window:
-            raise RuntimeError("未找到得物窗口，请先启动 /Applications/DUApp.app")
+            raise RuntimeError("未找到目标 App 窗口，请先启动 /Applications/DUApp.app")
         self.wid = int(self.window["id"])
         self.delay = delay
         self.run_dir = run_dir or (RUNS / datetime.now(TZ).strftime("%Y%m%d_%H%M%S"))
@@ -101,10 +101,10 @@ class AppDriver:
             # Display sleep or launch animation can temporarily refuse activation.
             subprocess.run(["caffeinate", "-u", "-t", "1"], capture_output=True)
             time.sleep(0.7)
-        raise RuntimeError(f"无法激活得物 App: {res}")
+        raise RuntimeError(f"无法激活目标电商 App: {res}")
 
     def capture(self, name: str | None = None, full_screen: bool = False) -> Path:
-        """Capture the Dewu window directly to WebP (no PNG intermediate in runs/).
+        """Capture the target app window directly to WebP (no PNG intermediate in runs/).
 
         Swift writes to its fixed /tmp/du_capture.png scratch file, which Python
         re-encodes to WebP under runs/. This keeps screenshot storage ~10x smaller
@@ -269,7 +269,7 @@ class AppDriver:
 def extract_trend_prices(text: str) -> dict[str, Any]:
     """Extract real price fields from the App trend bar OCR text.
 
-    Dewu shows one of these labels depending on the selected tab and data recency:
+    The target app shows one of these labels depending on the selected tab and data recency:
     - 最新 tab: 「成交均价 ¥352.96」 or, when the latest deal is not today, 「5天前 成交价 ¥385」
     - 90天/全部 tab: 「最低出价 ¥390」 (or 「最低出价 ¥-」 when no active offer)
     - Always: 「发售价 ¥370」 and 「想要人数 N」 (or 「想要人数 -」).

@@ -115,9 +115,9 @@ def collect_beanie_top6() -> dict:
             "variant_title": title, "variant_code": None,
             "variant_sales_label_raw": vc.get("sales_label", ""),
             "variant_sales_count": vc.get("sales_count"),
-            "variant_sales_note": "得物「请选择不同款式」弹窗按『销量』排序，细分颜色卡片直接展示『x人付款』数值。",
+            "variant_sales_note": "目标 App「请选择不同款式」弹窗按『销量』排序，细分颜色卡片直接展示『x人付款』数值。",
             "current_price": ({"value": vc["price"], "currency": "CNY",
-                               "source": "得物款式弹窗卡片展示价", "captured_at": now_iso()}
+                               "source": "目标 App 款式弹窗卡片展示价", "captured_at": now_iso()}
                               if vc.get("price") is not None else None),
             "avg_transaction_price": chart.get("avg_transaction_price"),
             "want_count": chart.get("want_count"),
@@ -127,7 +127,7 @@ def collect_beanie_top6() -> dict:
             "timeline_samples": tl["samples"],
             "filter_applied": matched,
             "price_history": chart["points"],
-            "price_history_source": ("得物 App「最近购买」按颜色筛选后的价格趋势折线（按坐标轴刻度数字化）"
+            "price_history_source": ("目标电商 App「最近购买」按颜色筛选后的价格趋势折线（按坐标轴刻度数字化）"
                                      if chart["points"] else None),
             "chart_calibration": chart["calibration"],
             "overseas": {}, "captured_at": now_iso(), "evidence": ev,

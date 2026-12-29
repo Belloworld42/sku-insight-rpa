@@ -1,4 +1,4 @@
-"""Full Dewu GUI RPA collector: brand sales ranking -> top SKU details."""
+"""Full GUI RPA collector for the target app: brand sales ranking -> top SKU details."""
 from __future__ import annotations
 
 import json
@@ -223,7 +223,7 @@ def extract_detail(d: AppDriver, run_dir: Path, idx: int, history_days: str = "9
             if m and float(m.group(1).replace(",", "")) >= 50:
                 out["current_price"] = {"value": float(m.group(1).replace(",", "")),
                                         "currency": "CNY",
-                                        "source": "得物商品详情页当前展示价（" + it.text.strip() + "）",
+                                        "source": "目标 App 商品详情页当前展示价（" + it.text.strip() + "）",
                                         "captured_at": now_iso()}
                 break
     # sales label 最近购买（113万+）
@@ -291,9 +291,9 @@ def extract_detail(d: AppDriver, run_dir: Path, idx: int, history_days: str = "9
                 "value": last["value"],
                 "unit": last["unit"],
                 "method": "app_detail_exact",
-                "formula": f"得物商品详情页「购买记录」明确标注『仅展示最近100条购买记录』，第100条成交时间为『{last['time_raw']}』（采样于 {now_iso()}）",
+                "formula": f"目标 App 商品详情页「购买记录」明确标注『仅展示最近100条购买记录』，第100条成交时间为『{last['time_raw']}』（采样于 {now_iso()}）",
                 "raw_fields": [last["time_raw"], "仅展示最近100条购买记录"],
-                "source": "得物 App 商品详情页 → 最近购买 → 购买记录",
+                "source": "目标电商 App 商品详情页 → 最近购买 → 购买记录",
             }
         elif last.get("time_raw"):
             out["sell_100_time"] = {
@@ -338,7 +338,7 @@ def run_collection(brand: str, top: int = 10, out_dir: Path | None = None) -> di
             "avg_transaction_price": det.get("avg_transaction_price"),
             "release_price": det.get("release_price"),
             "current_price": det.get("current_price") or (
-                {"value": card["price"], "currency": "CNY", "source": "得物销量排序列表卡片价"} if card.get("price") else None),
+                {"value": card["price"], "currency": "CNY", "source": "目标 App 销量排序列表卡片价"} if card.get("price") else None),
             "sell_100_time": det.get("sell_100_time"),
             "price_history": det.get("price_history", []),
             "price_history_source": det.get("price_history_source"),
@@ -359,10 +359,10 @@ def run_collection(brand: str, top: int = 10, out_dir: Path | None = None) -> di
         "meta": {
             "brand": brand,
             "collected_at": now_iso(),
-            "source_app": "得物 Mac 版 /Applications/DUApp.app (com.siwuai.duapp v6.7.1)",
+            "source_app": "目标电商 App Mac 客户端 (com.siwuai.duapp)",
             "method": "macOS GUI RPA（CGEvent + Apple Vision 中文 OCR + 价格曲线像素数字化）",
-            "ranking": "得物搜索「销量」排序（页面标注：近90天热销商品）",
-            "no_fabrication_policy": "所有数值来自得物 App 真实界面或附可点击来源的公开网页；无法核实的字段保持 null/未获取",
+            "ranking": "目标 App 搜索「销量」排序（页面标注：近90天热销商品）",
+            "no_fabrication_policy": "所有数值来自目标电商 App 真实界面或附可点击来源的公开网页；无法核实的字段保持 null/未获取",
             "run_dir": str(run_dir),
         },
         "skus": skus,

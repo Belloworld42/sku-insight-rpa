@@ -38,7 +38,7 @@ CASES = [
         "verdict": "App 侧该色号无折线 · 保持未获取",
         "tone": "warn",
         "cause": (
-            "按 #009 色号筛选确实生效，购买记录全为 #009，但得物 90 天趋势图只画了灰色柱状分布，"
+            "按 #009 色号筛选确实生效，购买记录全为 #009，但目标 App 90 天趋势图只画了灰色柱状分布，"
             "没有青色价格折线，且「最低出价 ¥- / 想要人数 -」为空，说明该色号成交稀疏、App 无足够数据绘制曲线。"
             "OCR 与像素检测均确认（line_not_found），并非识别失败。"
         ),
@@ -118,7 +118,7 @@ def build(out_path: Path | None = None) -> Path:
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>得物价格趋势缺失原因诊断 · 截图直览</title>
+<title>价格趋势缺失原因诊断 · 截图直览</title>
 <style>
 :root{{--bg:#f5f6f8;--panel:#fff;--line:#e5e8ee;--text:#1b2230;--muted:#6b7688;--accent:#d5304a;--blue:#2f6fed;--green:#15996b;--amber:#c97a00}}
 *{{box-sizing:border-box}}
@@ -151,7 +151,7 @@ code{{background:#f1f3f7;padding:2px 6px;border-radius:5px;font-size:12px}}
 </head>
 <body>
 <div class="wrap">
-  <h1>得物价格趋势缺失原因诊断</h1>
+  <h1>价格趋势缺失原因诊断</h1>
   <div class="sub">Dior 销量前 10 细分 SKU 中 3 条原为「未获取」走势的逐条核查 · 截图内嵌可直接预览，点击可放大 · 生成于 {now_iso()}</div>
 
   <div class="summary">
@@ -163,7 +163,7 @@ code{{background:#f1f3f7;padding:2px 6px;border-radius:5px;font-size:12px}}
         <tr><td>#9 旷野 淡香版 60ml</td><td>走势空（误记 App 无图）</td><td>同 #5，容量芯片未命中导致弹层被拖滚</td><td><b>29 点</b> ¥559–¥582，均价 ¥560.09，已补回</td></tr>
       </tbody>
     </table>
-    <div class="sub" style="margin-top:10px">结论：3 条中 <b>2 条为 RPA 采集缺陷已修复</b>，<b>1 条为得物 App 侧该色号无足够成交数据</b>。所有补回数值均来自真实折线像素数字化，未做任何估算。采集器已修复：优先直选弹层容量芯片、等待折线异步加载后再 OCR。</div>
+    <div class="sub" style="margin-top:10px">结论：3 条中 <b>2 条为 RPA 采集缺陷已修复</b>，<b>1 条为目标电商 App 侧该色号无足够成交数据</b>。所有补回数值均来自真实折线像素数字化，未做任何估算。采集器已修复：优先直选弹层容量芯片、等待折线异步加载后再 OCR。</div>
   </div>
   {''.join(sections)}
 </div>
